@@ -4,6 +4,7 @@
 #include <vector>
 #include <cstdint>
 #include <chrono>
+#include <optional>
 #include "Order.h"
 #include "include/Instrument.h"
 
@@ -46,6 +47,8 @@ struct MarketDataEvent {
     std::vector<FillEvent> mm_fills;
     std::chrono::system_clock::time_point timestamp;
     int64_t sequence_number;
+    // ITCH nanoseconds since midnight, including precision beyond system_clock.
+    std::optional<std::int64_t> exchange_timestamp_ns{};
 };
 
 #endif

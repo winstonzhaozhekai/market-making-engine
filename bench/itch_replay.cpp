@@ -29,7 +29,8 @@
 #include "include/MarketMakerT.h"
 #include "include/SimulationConfig.h"
 
-#include <chrono>
+#include <limits>
+#include <iomanip>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -81,11 +82,11 @@ void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
                  double tick_size, std::int64_t events_processed) {
     out << "# section: pnl_trace\n";
     out << "ts_ns,total_pnl,mid\n";
-    const auto& pnl = bm.pnl_trace();
-    const auto& mid = bm.mid_trace();
-    const std::size_t n = std::min(pnl.size(), mid.size());
-    for (std::size_t i = 0; i < n; ++i) {
-        out << pnl[i].ts_ns << ',' << pnl[i].pnl << ',' << mid[i].mid << '\n';
+    out << std::setprecision(15);
+    for (const auto& sample : bm.pnl_trace()) {
+        out << sample.ts_ns << ',' << sample.pnl << ',';
+        if (const auto mid = bm.mid_at(sample.ts_ns)) out << *mid;
+        out << '\n';
     }
 
     out << "# section: fill_log\n";
@@ -148,7 +149,6 @@ int main(int argc, char* argv[]) try {
     std::int64_t next_inventory_sample_ns = 0;
     std::int64_t event_clock_ns           = 0;
 
-    int prev_fills = 0;
     int loop_count = 0;
     while (true) {
         if (args.max_events > 0 && loop_count >= args.max_events) break;
@@ -159,60 +159,42 @@ int main(int argc, char* argv[]) try {
         } catch (const std::out_of_range&) {
             break;
         }
+        event_clock_ns = md.exchange_timestamp_ns.value();
+        if (loop_count == 0) {
+            next_pnl_sample_ns = event_clock_ns;
+            next_inventory_sample_ns = event_clock_ns;
+        }
         ++loop_count;
 
-        // Derive a stable event-clock from ITCH timestamps would be
-        // cleaner, but generate_event() drives current_time() forward
-        // by 1 ms per call internally; we synthesize an analogous
-        // monotonic clock here at the same cadence so metric windows
-        // (100 ms / 1 s) are interpretable. The mid trace records the
-        // engine-derived mid at each step.
-        event_clock_ns += 1'000'000;  // 1 ms per event
-
-        // Mid price for marking + drift lookback.
-        double mid_dollars = 0.0;
+        // Carry forward the previous state across gaps. Events exactly at a
+        // boundary all take effect before that boundary's sample is recorded.
+        while (next_pnl_sample_ns < event_clock_ns) {
+            metrics.record_pnl(next_pnl_sample_ns, mm.get_total_pnl());
+            next_pnl_sample_ns += kPnlSampleIntervalNs;
+        }
+        while (next_inventory_sample_ns < event_clock_ns) {
+            metrics.record_inventory(next_inventory_sample_ns, mm.get_inventory());
+            next_inventory_sample_ns += kInventoryCadenceNs;
+        }
+        double mid_dollars = std::numeric_limits<double>::quiet_NaN();
         if (md.best_bid_price > 0 && md.best_ask_price > 0) {
-            const double bid_d = simulator.instrument_meta().to_price(md.best_bid_price);
-            const double ask_d = simulator.instrument_meta().to_price(md.best_ask_price);
-            mid_dollars = 0.5 * (bid_d + ask_d);
+            const double bid = simulator.instrument_meta().to_price(md.best_bid_price);
+            const double ask = simulator.instrument_meta().to_price(md.best_ask_price);
+            mid_dollars = (bid + ask) / 2.0;
         }
         metrics.record_mid(event_clock_ns, mid_dollars);
-
-        // Capture MM fills before tick_once so we can attribute them
-        // with the pre-quote inventory snapshot.
-        const auto fills_this_event = md.mm_fills;
-
         mm.on_market_data(md, simulator);
-
-        // Every on_market_data call where MM has live quotes counts as
-        // a quote post for the fill-rate denominator. We approximate
-        // by counting one quote per side per non-empty book event.
-        if (md.best_bid_price > 0) metrics.record_quote_posted();
-        if (md.best_ask_price > 0) metrics.record_quote_posted();
-
-        for (const auto& f : fills_this_event) {
+        for (const auto& f : md.mm_fills) {
             const double px_dollars = simulator.instrument_meta().to_price(f.price);
             metrics.record_fill(event_clock_ns, f.side, px_dollars, f.fill_qty);
         }
-
-        if (event_clock_ns >= next_pnl_sample_ns) {
-            metrics.record_pnl(event_clock_ns, mm.get_total_pnl());
-            next_pnl_sample_ns = event_clock_ns + kPnlSampleIntervalNs;
-        }
-        if (event_clock_ns >= next_inventory_sample_ns) {
-            metrics.record_inventory(event_clock_ns, mm.get_inventory());
-            next_inventory_sample_ns = event_clock_ns + kInventoryCadenceNs;
-        }
-
-        const int now_fills = mm.get_total_fills();
-        if (now_fills != prev_fills) {
-            prev_fills = now_fills;
-        }
     }
 
-    // Final PnL sample at the closing tick.
-    metrics.record_pnl(event_clock_ns, mm.get_total_pnl());
-    metrics.record_inventory(event_clock_ns, mm.get_inventory());
+    if (loop_count > 0) {
+        metrics.record_pnl(event_clock_ns, mm.get_total_pnl());
+        metrics.record_inventory(event_clock_ns, mm.get_inventory());
+    }
+    metrics.record_quote_posted(mm.quotes_posted());
 
     std::cerr << "ITCH replay complete:\n"
               << "  events_processed:    " << loop_count               << "\n"
@@ -238,6 +220,8 @@ int main(int argc, char* argv[]) try {
         }
         emit_report(out, metrics, mm.get_total_pnl(),
                     mm.get_inventory(), cfg.tick_size, loop_count);
+        out.close();
+        if (!out) throw std::runtime_error("Failed to write " + args.report_path);
     }
     return 0;
 }

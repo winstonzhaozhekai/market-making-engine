@@ -35,8 +35,6 @@
 
 namespace mme {
 
-inline constexpr double kInitialCapital = 100000.0;
-
 inline const char* risk_state_str(RiskState s) {
     switch (s) {
         case RiskState::Normal:     return "Normal";
@@ -66,20 +64,23 @@ public:
         }
         last_processed_sequence_ = md.sequence_number;
 
-        if (md.bid_levels.empty() || md.ask_levels.empty()) {
-            logger_->on_empty_book();
-            return;
-        }
-
-        // Process every reported fill: accounting must book it even when
-        // MM has already cancelled the slot (M8 ack/matching latency can
-        // make a fill arrive after MM's cancel landed). Slot reconciliation
-        // is guarded inside on_fill().
+        // A fill can exhaust the last level or arrive after the quote was cancelled.
         for (const auto& fill : md.mm_fills) {
             on_fill(fill);
         }
 
-        double mid_dollars = instrument_.to_price(md.best_bid_price + md.best_ask_price) / 2.0;
+        if (md.bid_levels.empty() || md.ask_levels.empty()) {
+            if (has_last_event_ && !md.mm_fills.empty()) {
+                accounting_.mark_to_market(get_mark_price());
+            }
+            logger_->on_empty_book();
+            return;
+        }
+
+        last_bid_price_ = md.best_bid_price;
+        last_ask_price_ = md.best_ask_price;
+        has_last_event_ = true;
+        double mid_dollars = get_mark_price();
         accounting_.mark_to_market(mid_dollars);
 
         risk_manager_.evaluate(accounting_, md, mid_dollars);
@@ -89,10 +90,6 @@ public:
         }
 
         update_quotes(md, simulator);
-
-        last_bid_price_ = md.best_bid_price;
-        last_ask_price_ = md.best_ask_price;
-        has_last_event_ = true;
     }
 
     void report() {
@@ -144,6 +141,7 @@ public:
     double get_realized_pnl()   const { return accounting_.realized_pnl(); }
     double get_total_pnl()      const { return accounting_.net_pnl(); }
     int    get_total_fills()    const { return total_fills_; }
+    std::size_t quotes_posted() const { return risk_manager_.quotes_posted(); }
     double get_inventory_skew() const {
         const double skew_factor = 0.001;
         const double max_skew = 0.01;

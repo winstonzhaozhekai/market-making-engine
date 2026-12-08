@@ -87,12 +87,14 @@
     {
       "name": "asan",
       "configurePreset": "asan",
+      "environment": { "UBSAN_OPTIONS": "halt_on_error=1" },
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "stopOnFailure": false }
     },
     {
       "name": "ubsan",
       "configurePreset": "ubsan",
+      "environment": { "UBSAN_OPTIONS": "halt_on_error=1" },
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "stopOnFailure": false }
     },

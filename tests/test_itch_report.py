@@ -1,0 +1,84 @@
+"""Exercise the public replay executable with an irregularly spaced ITCH tape."""
+import csv
+import io
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def frame(kind, ns, payload):
+    header = struct.pack(">HH", 42, 0) + ns.to_bytes(6, "big")
+    body = kind + header + payload
+    return struct.pack(">H", len(body)) + body
+
+
+def add(ns, ref, side, price):
+    return frame(b"A", ns, struct.pack(">QcI8sI", ref, side, 300, b"TEST    ", price))
+
+
+def report(binary, path):
+    return subprocess.run(
+        [binary, "--tape", str(path), "--symbol", "TEST"],
+        text=True, capture_output=True,
+    )
+
+
+def rows(output, section):
+    table = output.split("# section: " + section + "\n")[1].split("# section:")[0]
+    return list(csv.DictReader(io.StringIO(table)))
+
+
+def main(binary):
+    start = 34_200_000_000_007
+    directory = frame(b"R", start, b"TEST    " + bytes(20))
+    tape = b"".join([
+        directory, add(start, 1, b"B", 999900), add(start + 12, 2, b"S", 1000100),
+        add(start + 200_000_000, 3, b"B", 999800),
+        add(start + 700_000_000, 4, b"S", 1000200),
+        frame(b"E", start + 1_200_000_000, struct.pack(">QIQ", 1, 300, 1)),
+    ])
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "sample.itch"
+        path.write_bytes(tape)
+        result = report(binary, path)
+        assert result.returncode == 0, result.stderr
+        summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
+        assert summary["events_processed"] == "5", summary
+        # Two accepted posts, then one size amendment after the execution.
+        assert summary["quotes_posted"] == "3", summary
+        assert summary["fills_count"] == "0", summary
+        pnl = rows(result.stdout, "pnl_trace")
+        assert [int(row["ts_ns"]) for row in pnl] == [
+            start, start + 1_000_000_000, start + 1_200_000_000,
+        ], pnl
+        assert pnl[0]["mid"] == "" and float(pnl[1]["mid"]) == 100.0, pnl
+        inv = rows(result.stdout, "inventory_trace")
+        assert [int(r["ts_ns"]) for r in inv] == [
+            start + n * 100_000_000 for n in range(13)
+        ], inv
+
+        # A deeper ITCH bid is executed while our better bid is first in line.
+        fill_ns = start + 1_234_567_891
+        path.write_bytes(tape + frame(b"E", fill_ns, struct.pack(">QIQ", 3, 5, 2)))
+        result = report(binary, path)
+        assert result.returncode == 0, result.stderr
+        fills = rows(result.stdout, "fill_log")
+        assert len(fills) == 1 and int(fills[0]["ts_ns"]) == fill_ns, fills
+        summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
+        assert summary["final_inventory"] == "5" and summary["fills_count"] == "1", summary
+        assert abs(float(summary["fill_rate"]) - 1 / int(summary["quotes_posted"])) < 1e-12
+
+        for bad_end in (b"\x00", add(start - 1, 5, b"B", 999700)):
+            path.write_bytes(tape + bad_end)
+            result = report(binary, path)
+            assert result.returncode != 0 and "# section: summary" not in result.stdout, result
+
+        path.write_bytes(directory)
+        result = report(binary, path)
+        assert result.returncode == 0 and not rows(result.stdout, "pnl_trace"), result
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

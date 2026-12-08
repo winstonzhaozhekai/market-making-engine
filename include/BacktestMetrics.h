@@ -18,13 +18,16 @@
 // Sharpe sample interval are likewise expressed in nanoseconds so the
 // module is unit-agnostic.
 
-#include "../Order.h"
+#include "Accounting.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <limits>
 #include <numeric>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -64,6 +67,18 @@ public:
         mid_trace_.push_back({ts_ns, mid});
     }
 
+    // A one-sided book is recorded as NaN. Duplicate timestamps follow tape order.
+    std::optional<double> mid_at(std::int64_t ts_ns) const {
+        if (mid_trace_.empty() || ts_ns > mid_trace_.back().ts_ns) return std::nullopt;
+        const auto after = std::upper_bound(
+            mid_trace_.begin(), mid_trace_.end(), ts_ns,
+            [](std::int64_t t, const MidSample& sample) { return t < sample.ts_ns; });
+        if (after == mid_trace_.begin()) return std::nullopt;
+        const double mid = std::prev(after)->mid;
+        if (!std::isfinite(mid)) return std::nullopt;
+        return mid;
+    }
+
     void record_pnl(std::int64_t ts_ns, double pnl) {
         pnl_trace_.push_back({ts_ns, pnl});
     }
@@ -76,7 +91,7 @@ public:
         inventory_trace_.push_back({ts_ns, static_cast<double>(inventory)});
     }
 
-    void record_quote_posted() { ++quotes_posted_; }
+    void record_quote_posted(std::size_t count = 1) { quotes_posted_ += count; }
 
     std::size_t fills_count()    const { return fills_.size(); }
     std::size_t quotes_posted()  const { return quotes_posted_; }
@@ -103,24 +118,21 @@ public:
         return max_dd;
     }
 
-    // Annualized Sharpe over the PnL trace. Treats consecutive pnl
-    // samples as one `sharpe_interval_ns` apart and computes the
-    // per-period simple return series (pnl_i - pnl_{i-1}) divided by
-    // pnl_{i-1} where it is non-zero, falling back to absolute deltas
-    // when the prior PnL is zero. Returns 0 if fewer than 2 samples or
-    // a degenerate variance.
-    double sharpe_annualized() const {
+    // Annualized equity returns on the sample grid. A partial closing interval
+    // remains in the PnL trace for reporting and drawdown.
+    double sharpe_annualized(double initial_capital = kInitialCapital) const {
         if (pnl_trace_.size() < 2) return 0.0;
         std::vector<double> returns;
         returns.reserve(pnl_trace_.size() - 1);
         for (std::size_t i = 1; i < pnl_trace_.size(); ++i) {
-            const double prev = pnl_trace_[i - 1].pnl;
-            const double cur  = pnl_trace_[i].pnl;
-            const double r    = (std::abs(prev) > 1e-9)
-                                    ? (cur - prev) / std::abs(prev)
-                                    : (cur - prev);
-            returns.push_back(r);
+            const auto& prev = pnl_trace_[i - 1];
+            const auto& cur = pnl_trace_[i];
+            if (cur.ts_ns - prev.ts_ns != sharpe_interval_ns_) continue;
+            const double equity = initial_capital + prev.pnl;
+            if (equity <= 0.0) return 0.0;
+            returns.push_back((cur.pnl - prev.pnl) / equity);
         }
+        if (returns.size() < 2) return 0.0;
         const double mean = std::accumulate(returns.begin(), returns.end(), 0.0)
                           / static_cast<double>(returns.size());
         double sumsq = 0.0;
@@ -146,12 +158,10 @@ public:
         drifts.reserve(fills_.size());
         for (const auto& f : fills_) {
             const std::int64_t target = f.ts_ns + delta_ns;
-            auto it = std::lower_bound(
-                mid_trace_.begin(), mid_trace_.end(), target,
-                [](const MidSample& s, std::int64_t v) { return s.ts_ns < v; });
-            if (it == mid_trace_.end()) continue;
+            const auto mid = mid_at(target);
+            if (!mid) continue;
             const double sign  = (f.side == Side::BUY) ? 1.0 : -1.0;
-            const double drift = sign * (it->mid - f.price);
+            const double drift = sign * (*mid - f.price);
             drifts.push_back(drift);
         }
         return drifts;

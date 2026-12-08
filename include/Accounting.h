@@ -6,6 +6,10 @@
 #include <algorithm>
 #include <cmath>
 
+namespace mme {
+inline constexpr double kInitialCapital = 100000.0;
+}
+
 struct FeeSchedule {
     double maker_rebate_per_share = 0.0;
     double taker_fee_per_share = 0.0;

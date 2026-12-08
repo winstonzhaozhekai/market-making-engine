@@ -1,9 +1,10 @@
 // M11/2 per-component microbench: MatchingEngine hot path in isolation.
 //
-// Three sections, each timed per-call into an HDR histogram:
+// Four sections, each timed per-call into an HDR histogram:
 //   add_order    — POST_ONLY rest into a one-sided (never-crossing) book
 //   cancel_order — O(1) cancel by id from a pre-filled book
 //   amend_order  — same-price qty-down amend (queue position preserved)
+//   reprice      — move a lone inside quote between adjacent prices
 //
 // Each section uses a fresh engine so the measured op is not contaminated
 // by teardown of the previous one. Results are XOR-folded into the shared
@@ -114,6 +115,27 @@ void bench_amend(int iters, std::ostream& csv) {
     emit_section(csv, "matching_amend_order", perf);
 }
 
+void bench_reprice(int iters, std::ostream& csv) {
+    MatchingEngine engine;
+    const auto ts = std::chrono::system_clock::now();
+    for (int level = 0; level < 20; ++level) {
+        engine.add_order(make_bid(level + 1, kMid - level, 100, ts), OrderType::POST_ONLY);
+    }
+
+    mme::HdrPerformanceModule perf;
+    auto wall0 = now();
+    for (int i = 0; i < iters; ++i) {
+        const Ticks price = kMid + 1 - (i % 2);
+        auto t0 = now();
+        bool ok = engine.amend_order(1, price, 100, ts);
+        auto t1 = now();
+        perf.record_latency(ns_between(t0, t1));
+        g_sink ^= ok ? 1 : 0;
+    }
+    perf.set_wall_time(now() - wall0);
+    emit_section(csv, "matching_reprice_order", perf);
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -148,6 +170,7 @@ int main(int argc, char* argv[]) {
     bench_add(iters, *csv);
     bench_cancel(iters, *csv);
     bench_amend(iters, *csv);
+    bench_reprice(iters, *csv);
 
     // Force a use of the sink so it survives -O3 -flto.
     if (g_sink == 0x7fffffffffffffffLL) std::cerr << "sink\n";

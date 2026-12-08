@@ -197,6 +197,7 @@ void RiskManager::reset_kill_switch() {
 }
 
 void RiskManager::record_quote(std::chrono::system_clock::time_point ts) {
+    ++quotes_posted_;
     quote_timestamps_.push_back(ts);
 }
 

@@ -172,7 +172,7 @@ Outbound message types (all include `schema_version`):
 
 ## Tests
 
-Run the full GoogleTest suite via ctest:
+Run the C++ tests and the replay CSV integration test (Python 3) via CTest:
 
 ```bash
 ctest --preset release
@@ -208,11 +208,13 @@ Flags:
 
 The harness measures `MarketMaker::on_market_data` per-event with `std::chrono::steady_clock`, suppresses MarketMaker stdout inside the timed region, and reports min/p50/p90/p99/p99.9/max plus wall-time throughput. See the **Performance** section above for representative numbers.
 
-Profiling helper:
+To measure moving a resting quote between price levels, run `bench_matching` and read the `matching_reprice_order` section. On Linux, the suite also records hardware counters and a flamegraph.
 
 ```bash
-./scripts/profile.sh 100000 42
+./scripts/run_m11_suite.sh --tape data/itch/10152019.NASDAQ_ITCH50 --symbol AAPL
 ```
+
+The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. An empty midpoint means the book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape.
 
 ## Roadmap
 

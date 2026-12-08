@@ -266,13 +266,26 @@ bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_qty,
         return true;
     }
 
-    // Queue position is lost: unlink, mutate, re-rest at tail.
-    unlink_node_from_book(n);
-    n->price      = new_price;
-    n->leaves_qty = new_qty;
-    n->updated_at = ts;
-    if (n->side == Side::BUY) bids_[n->price].push_back(n);
-    else                      asks_[n->price].push_back(n);
+    auto requeue = [&](auto& book) {
+        auto source = book.find(n->price);
+        auto destination = source;
+        if (price_changed && !n->prev && !n->next) {
+            // Reuse the vacated price level; insert returns the existing FIFO if occupied.
+            source->second.unlink(n);
+            auto level = book.extract(source);
+            level.key() = new_price;
+            destination = book.insert(std::move(level)).position;
+        } else {
+            if (price_changed) destination = book.try_emplace(new_price).first;
+            source->second.unlink(n);
+        }
+        n->price      = new_price;
+        n->leaves_qty = new_qty;
+        n->updated_at = ts;
+        destination->second.push_back(n);
+    };
+    if (n->side == Side::BUY) requeue(bids_);
+    else                      requeue(asks_);
     return true;
 }
 

@@ -54,6 +54,7 @@ public:
     void reset_kill_switch();
 
     void record_quote(std::chrono::system_clock::time_point ts);
+    std::size_t quotes_posted() const { return quotes_posted_; }
     void record_cancel(std::chrono::system_clock::time_point ts);
 
     bool is_quoting_allowed() const;
@@ -74,6 +75,7 @@ private:
     bool hwm_initialized_ = false;
 
     RingBuffer<std::chrono::system_clock::time_point> quote_timestamps_;
+    std::size_t quotes_posted_ = 0;
     RingBuffer<std::chrono::system_clock::time_point> cancel_timestamps_;
 
     std::chrono::system_clock::time_point breach_timestamp_;

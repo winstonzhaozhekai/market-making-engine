@@ -145,7 +145,7 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
         simulate_trade_activity(trades_buf_, mm_fills_buf_);
     }
 
-    auto event_creation_time = current_time();
+    const auto event_creation_time = itch_ ? simulation_clock : current_time();
 
     if (qr_ || itch_) {
         // Derive MD level arrays from the matching engine's authoritative
@@ -214,6 +214,7 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
         event_creation_time,
         ++sequence_number
     };
+    if (itch_) event.exchange_timestamp_ns = itch_->last_timestamp_ns;
 
     if (event_logger_) {
         event_logger_->log_event(event);
@@ -776,7 +777,7 @@ void MarketSimulator::init_itch_replay() {
         if (!mme::itch::next_frame(st.tape.data() + scan,
                                    st.tape.size() - scan,
                                    &frame, &consumed)) {
-            break;
+            throw std::runtime_error("ItchReplay: malformed frame at byte " + std::to_string(scan));
         }
         if (frame.type == 'R') {
             const auto m = mme::itch::decode_stock_directory(frame.payload);
@@ -828,17 +829,17 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>&     trades,
         if (!mme::itch::next_frame(st.tape.data() + st.cursor,
                                    st.tape.size() - st.cursor,
                                    &frame, &consumed)) {
-            throw std::out_of_range("ItchReplay: malformed frame at cursor");
+            throw std::runtime_error("ItchReplay: malformed frame at byte " + std::to_string(st.cursor));
         }
         st.cursor += consumed;
 
         const char type = frame.type;
+        if (mme::itch::message_length(type) == 0) continue;
 
         // Header is at a stable offset for every typed message. Cheap
         // pre-check so we can filter on stock_locate before doing the
         // (still-cheap) full decode.
         const auto hdr = mme::itch::decode_header(frame.payload);
-        st.last_timestamp_ns = static_cast<std::int64_t>(hdr.timestamp_ns);
 
         // S/H/R don't affect the book; consume and continue silently.
         // (R was processed during init_itch_replay's pre-scan.)
@@ -851,7 +852,15 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>&     trades,
             continue;
         }
 
-        const auto ts = current_time();
+        const auto exchange_ns = static_cast<std::int64_t>(hdr.timestamp_ns);
+        if (exchange_ns < st.last_timestamp_ns) {
+            throw std::runtime_error("ItchReplay: exchange timestamp moved backwards");
+        }
+        st.last_timestamp_ns = exchange_ns;
+        const auto ts = std::chrono::system_clock::time_point{
+            std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                std::chrono::nanoseconds{exchange_ns})};
+        simulation_clock = ts;
 
         switch (type) {
         case 'A': {

@@ -278,6 +278,12 @@ TEST(MatchingEngine, amend_price_change_loses_position) {
     EXPECT_EQ(engine.orders_at_depth(Side::BUY, 1), 2u);
     EXPECT_EQ(engine.order_id_at_queue_pos(Side::BUY, 1, 0), 3u);  // first there
     EXPECT_EQ(engine.order_id_at_queue_pos(Side::BUY, 1, 1), 1u);  // appended
+
+    // Moving the last order off the source must join the occupied FIFO too.
+    ASSERT_TRUE(engine.amend_order(2, T(99.0), 7, make_ts(6)));
+    EXPECT_EQ(engine.num_levels(Side::BUY), 1u);
+    EXPECT_EQ(engine.qty_at_depth(Side::BUY, 0), 17);
+    EXPECT_EQ(engine.order_id_at_queue_pos(Side::BUY, 0, 2), 2u);
 }
 
 TEST(MatchingEngine, amend_to_crossing_price_rejected) {

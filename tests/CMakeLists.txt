@@ -31,6 +31,8 @@ mme_add_test(test_latency_scheduler)
 mme_add_test(test_queue_reactive_lob)
 mme_add_test(test_itch_parser)
 mme_add_test(test_itch_replay         mme_core)
+add_test(NAME ItchReplay.CsvReport
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test_itch_report.py $<TARGET_FILE:itch_replay>)
 mme_add_test(test_backtest_metrics)
 mme_add_test(test_hdr_histogram)
 mme_add_test(test_queue_reactive_simulator mme_core)

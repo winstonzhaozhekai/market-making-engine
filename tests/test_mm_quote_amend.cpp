@@ -108,6 +108,34 @@ TEST(MMQuoteAmend, unchanged_quote_emits_no_engine_message) {
     EXPECT_EQ(f.engine().leaves_qty_of(ask_id_1), 5);
 }
 
+TEST(MMQuoteAmend, books_fill_that_removes_last_bid) {
+    Fixture f;
+    const Ticks bid = f.ins.to_ticks(99.95), ask = f.ins.to_ticks(100.05);
+    f.stub->next = quote(bid, ask, 5, 5);
+    f.mm->on_market_data(make_md(bid, ask, 1, 1'000'000), *f.sim);
+    const auto bid_id = f.engine().order_id_at_queue_pos(Side::BUY, 0, 0);
+    const double cash_before = f.mm->get_cash();
+    const double last_mark = f.mm->get_mark_price();
+
+    auto md = make_md(0, ask, 2, 2'000'000);
+    Order sell(123, Side::SELL, bid, 5, md.timestamp);
+    ASSERT_EQ(f.sim->submit_order(sell, OrderType::IOC), OrderStatus::FILLED);
+    md.bid_levels.clear();
+    md.best_bid_size = 0;
+    md.mm_fills.push_back({bid_id, 1, Side::BUY, bid, 5, 0, md.timestamp});
+    f.mm->on_market_data(md, *f.sim);
+
+    EXPECT_EQ(f.mm->get_total_fills(), 1);
+    EXPECT_EQ(f.mm->get_inventory(), 5);
+    EXPECT_DOUBLE_EQ(f.mm->get_cash(), cash_before - 5 * f.ins.to_price(bid));
+    EXPECT_NEAR(f.mm->get_unrealized_pnl(), 5 * (last_mark - f.ins.to_price(bid)), 1e-10);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);
+
+    f.mm->on_market_data(make_md(bid, ask, 3, 3'000'000), *f.sim);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 1u);
+    EXPECT_NE(f.engine().order_id_at_queue_pos(Side::BUY, 0, 0), bid_id);
+}
+
 TEST(MMQuoteAmend, smaller_size_at_same_price_preserves_queue_position) {
     Fixture f;
     Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);

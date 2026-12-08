@@ -54,22 +54,12 @@ struct ScopedAllocationCounter {
     std::size_t count() const  { return stats().count; }
 };
 
-// Strategy that always emits the same quote → MM should converge to
-// no-op (same px, same size) after the first tick. `final` so the
-// templated MarketMakerT<FixedQuoteStrategy, LoggerT> hot path
-// devirtualizes compute_quotes.
-class FixedQuoteStrategy final : public Strategy {
+class JoinBestQuote final : public Strategy {
 public:
-    FixedQuoteStrategy(Ticks bp, Ticks ap, int bs, int as)
-        : decision_{} {
-        decision_.bid_price = bp; decision_.ask_price = ap;
-        decision_.bid_size  = bs; decision_.ask_size  = as;
-        decision_.should_quote = true;
+    QuoteDecision compute_quotes(const StrategySnapshot& snap) override {
+        return {snap.best_bid, snap.best_ask, 5, 5, true};
     }
-    QuoteDecision compute_quotes(const StrategySnapshot&) override { return decision_; }
-    const char* name() const override { return "fixed"; }
-private:
-    QuoteDecision decision_;
+    const char* name() const override { return "join_best"; }
 };
 
 std::chrono::system_clock::time_point at(int64_t ns) {
@@ -92,14 +82,8 @@ MarketDataEvent make_md(Ticks bid_px, Ticks ask_px, int64_t seq, int64_t ts_ns) 
     return md;
 }
 
-// Drives the MM hot path through `kMeasured` no-op ticks inside the
-// allocation-counter guard. Templated on LoggerT so we can exercise the
-// same invariant with NullLogger and with SpscLogger (the M6 closure of
-// C3 proper). MarketMakerT instantiated on the concrete final types
-// here, matching the M7 devirtualized hot path (no virtual dispatch on
-// compute_quotes / on_fill / on_*).
 template <typename LoggerT>
-void run_zero_alloc_loop(LoggerT& logger) {
+void run_zero_alloc_loop(LoggerT& logger, bool moving_quotes = false) {
     SimulationConfig cfg;
     cfg.seed = 1;
     cfg.iterations = 0;
@@ -116,42 +100,50 @@ void run_zero_alloc_loop(LoggerT& logger) {
     Ticks bp = ins.to_ticks(99.95);
     Ticks ap = ins.to_ticks(100.05);
 
-    FixedQuoteStrategy strat(bp, ap, 5, 5);
-    mme::MarketMakerT<FixedQuoteStrategy, LoggerT> mm(
+    JoinBestQuote strat;
+    mme::MarketMakerT<JoinBestQuote, LoggerT> mm(
         ins, RiskConfig{}, &strat, &logger);
 
-    // Pre-build a fixed batch of MarketDataEvents so the loop body does
-    // not allocate via event construction. (Simulator-generated events
-    // would also allocate inside the loop; M9 LOB rewrite is the right
-    // place for that — out of M5 scope.)
+    // Build the input outside the measured market-maker path.
     constexpr int kWarmup    = 100;
     constexpr int kMeasured  = 1000;
     std::vector<MarketDataEvent> events;
     events.reserve(kWarmup + kMeasured);
     for (int i = 0; i < kWarmup + kMeasured; ++i) {
-        events.push_back(make_md(bp, ap, i + 1, static_cast<int64_t>(i + 1) * 1'000'000));
+        const Ticks shift = moving_quotes ? i % 2 : 0;
+        events.push_back(make_md(bp + shift, ap + shift, i + 1,
+                                 static_cast<int64_t>(i + 1) * 1'000'000));
     }
 
-    // Warmup: first tick allocates the slab chunk and the resting orders;
-    // subsequent ticks should converge to the unchanged-quote no-op path.
     for (int i = 0; i < kWarmup; ++i) {
         mm.on_market_data(events[i], sim);
     }
 
+    std::size_t allocations;
+    bool quotes_match = true;
+    const auto& book = sim.get_matching_engine();
     {
         ScopedAllocationCounter g;
         for (int i = kWarmup; i < kWarmup + kMeasured; ++i) {
             mm.on_market_data(events[i], sim);
+            quotes_match &= !book.empty(Side::BUY) && !book.empty(Side::SELL)
+                && book.best_price(Side::BUY) == events[i].best_bid_price
+                && book.best_price(Side::SELL) == events[i].best_ask_price;
         }
-        EXPECT_EQ(g.count(), 0u)
-            << "Expected zero heap allocations across " << kMeasured
-            << " steady-state ticks, observed " << g.count();
+        allocations = g.count();
     }
+    EXPECT_TRUE(quotes_match);
+    EXPECT_EQ(allocations, 0u) << "Across " << kMeasured << " market updates";
 }
 
 TEST(HotPathAllocations, steady_state_emits_zero_allocations) {
     NullLogger logger;
     run_zero_alloc_loop(logger);
+}
+
+TEST(HotPathAllocations, moving_both_quotes_into_empty_levels_emits_zero_allocations) {
+    NullLogger logger;
+    run_zero_alloc_loop(logger, true);
 }
 
 // C3-proper invariant: routing the same hot path through the SPSC binary

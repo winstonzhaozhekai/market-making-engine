@@ -42,21 +42,21 @@ TEST(BacktestMetrics, SharpeUndefinedBelowTwoSamples) {
 }
 
 TEST(BacktestMetrics, SharpeConstantReturnsIsZero) {
-    // pnl 0 → 1 → 2 → 3 has constant absolute deltas. With prev=0 path
-    // → r0 = 1.0 - 0 = 1.0 (absolute fallback); prev=1 → r1 = (2-1)/1=1;
-    // prev=2 → r2 = (3-2)/2 = 0.5. Variance > 0 — but if we use
-    // constant returns it should be 0.
     BacktestMetrics m;
-    for (int i = 0; i < 5; ++i) {
-        // pnl_i = 100 + i*1.0 so log-returns are nearly constant
-        // and stddev approaches 0 (well, still > 0 due to compounding
-        // but the test below ensures non-NaN).
-        m.record_pnl(static_cast<std::int64_t>(i) * 1'000'000'000,
-                     100.0 + static_cast<double>(i));
-    }
-    const double s = m.sharpe_annualized();
-    EXPECT_TRUE(std::isfinite(s));
-    EXPECT_GT(s, 0.0);  // positive returns + small noise → positive Sharpe
+    m.record_pnl(0, 0.0);
+    m.record_pnl(1'000'000'000, 10.0);
+    m.record_pnl(2'000'000'000, 21.0);
+    EXPECT_DOUBLE_EQ(m.sharpe_annualized(100.0), 0.0);
+}
+
+TEST(BacktestMetrics, SharpeUsesEquityAndExcludesPartialClosingInterval) {
+    BacktestMetrics m(1'000'000'000, 1.0);
+    m.record_pnl(0, 0.0);
+    m.record_pnl(1'000'000'000, 10.0);
+    m.record_pnl(2'000'000'000, -1.0);
+    m.record_pnl(2'800'000'000, 10000.0);
+    // Equity 100 → 110 → 99 gives +10%, -10% and zero mean.
+    EXPECT_DOUBLE_EQ(m.sharpe_annualized(100.0), 0.0);
 }
 
 TEST(BacktestMetrics, SharpeNegativeReturnsIsNegative) {
@@ -91,6 +91,18 @@ TEST(BacktestMetrics, AdverseSelectionSellMoveAgainst) {
     const auto drifts = m.adverse_selection_dollars(100'000'000);
     ASSERT_EQ(drifts.size(), 1u);
     EXPECT_NEAR(drifts[0], -0.10, 1e-9);
+}
+
+TEST(BacktestMetrics, MarkoutUsesLastKnownMidAndSkipsOneSidedBooks) {
+    BacktestMetrics m;
+    m.record_fill(10, Side::BUY, 100.0, 1);
+    m.record_mid(10, 101.0);
+    m.record_mid(10, 102.0);
+    m.record_mid(30, std::numeric_limits<double>::quiet_NaN());
+    m.record_mid(50, 105.0);
+    EXPECT_DOUBLE_EQ(m.avg_adverse_selection(10), 2.0);
+    EXPECT_TRUE(m.adverse_selection_dollars(25).empty());
+    EXPECT_DOUBLE_EQ(m.avg_adverse_selection(40), 5.0);
 }
 
 TEST(BacktestMetrics, AdverseSelectionLookaheadOffEndExcluded) {

@@ -162,6 +162,27 @@ TEST(ItchReplay, AddRestsOrderInEngine) {
     EXPECT_EQ(ev.bid_levels[0].size, 100);
 }
 
+TEST(ItchReplay, BookAndExecutionShareExchangeTime) {
+    constexpr std::int64_t ts_ns = 34'200'123'456'789;
+    const auto ts = std::chrono::system_clock::time_point{
+        std::chrono::duration_cast<std::chrono::system_clock::duration>(
+            std::chrono::nanoseconds{ts_ns})};
+    TapeBuilder t;
+    t.stock_directory(kLocate, kSym, 100);
+    t.add_order(kLocate, ts_ns, 1, 'B', 10, kSym, 999900);
+    t.executed(kLocate, ts_ns, 1, 1, 1);
+
+    MarketSimulator sim(make_cfg(t.write_to_tempfile("ExchangeTime")));
+    const auto add = sim.generate_event();
+    const auto execution = sim.generate_event();
+    ASSERT_EQ(execution.trades.size(), 1u);
+    EXPECT_EQ(add.exchange_timestamp_ns, ts_ns);
+    EXPECT_EQ(execution.exchange_timestamp_ns, ts_ns);
+    EXPECT_EQ(add.timestamp, ts);
+    EXPECT_EQ(execution.timestamp, ts);
+    EXPECT_EQ(execution.trades.front().timestamp, ts);
+}
+
 TEST(ItchReplay, ExecuteAmendsDownAndRemovesAtZero) {
     TapeBuilder t;
     t.stock_directory(kLocate, kSym, 100ULL);
@@ -458,16 +479,15 @@ TEST(ItchReplayEndToEnd, SyntheticTapeRunsToCompletionWithFiniteMetrics) {
     try {
         for (int i = 0; i < 1000; ++i) {
             auto md = simulator.generate_event();
-            clock_ns += 1'000'000;
+            clock_ns = md.exchange_timestamp_ns.value();
             if (md.best_bid_price > 0 && md.best_ask_price > 0) {
                 const double mid =
                     0.5 * (simulator.instrument_meta().to_price(md.best_bid_price) +
                            simulator.instrument_meta().to_price(md.best_ask_price));
                 metrics.record_mid(clock_ns, mid);
             }
-            const auto fills = md.mm_fills;
             mm.on_market_data(md, simulator);
-            for (const auto& f : fills) {
+            for (const auto& f : md.mm_fills) {
                 metrics.record_fill(
                     clock_ns, f.side,
                     simulator.instrument_meta().to_price(f.price),

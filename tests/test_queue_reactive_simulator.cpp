@@ -237,15 +237,11 @@ TEST(QueueReactiveSimulator, LobSeedAndHlrFieldsInertUnderLegacy) {
     b.lob_seed   = 0xFEEDFACEu;
     b.hlr.theta_per_ns = 99.0;  // would explode under QueueReactive — inert under Legacy.
 
-    auto fingerprint = [](SimulationConfig cfg) {
-        MarketSimulator sim(cfg);
-        std::int64_t acc = 0;
-        for (int i = 0; i < 500; ++i) {
-            MarketDataEvent md = sim.generate_event();
-            acc = acc * 1315423911LL + md.best_bid_price + md.best_ask_price * 31;
-        }
-        return acc;
-    };
-
-    EXPECT_EQ(fingerprint(a), fingerprint(b));
+    MarketSimulator first(a), second(b);
+    for (int i = 0; i < 500; ++i) {
+        const auto left = first.generate_event();
+        const auto right = second.generate_event();
+        ASSERT_EQ(left.best_bid_price, right.best_bid_price) << "event " << i;
+        ASSERT_EQ(left.best_ask_price, right.best_ask_price) << "event " << i;
+    }
 }
