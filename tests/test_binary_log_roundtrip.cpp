@@ -68,6 +68,7 @@ void expect_event_equal(const MarketDataEvent& a, const MarketDataEvent& b) {
         EXPECT_EQ(a.partial_fills[i].order_id, b.partial_fills[i].order_id);
         EXPECT_EQ(a.partial_fills[i].price, b.partial_fills[i].price);
     }
+    EXPECT_EQ(a.inactive_order_ids, b.inactive_order_ids);
     ASSERT_EQ(a.mm_fills.size(), b.mm_fills.size());
 }
 
@@ -96,6 +97,7 @@ TEST(BinaryLogRoundTrip, WriteReadRewriteByteEqual) {
         SpscMdLogger logger(path_a);
         for (int i = 0; i < cfg.iterations; ++i) {
             MarketDataEvent ev = sim.generate_event();
+            if (i == 2) ev.inactive_order_ids = {17, 29};
             logger.log_event(ev);
             events_generated.push_back(std::move(ev));
         }
@@ -130,6 +132,25 @@ TEST(BinaryLogRoundTrip, WriteReadRewriteByteEqual) {
 
     std::remove(path_a.c_str());
     std::remove(path_b.c_str());
+}
+
+TEST(BinaryLogRoundTrip, OversizedRejectionListDropsOneRecordAndRetainsNext) {
+    const auto path = (std::filesystem::temp_directory_path() / "mme_md_inactive_ids.bin").string();
+    MarketDataEvent ev{};
+    {
+        SpscMdLogger logger(path);
+        ev.inactive_order_ids.resize(SpscMdLogger::kRecordBufBytes / sizeof(uint64_t));
+        logger.log_event(ev);
+        EXPECT_EQ(logger.drops(), 1u);
+        ev.inactive_order_ids = {123};
+        logger.log_event(ev);
+    }
+    MdLogReader reader(path);
+    const auto saved = reader.next();
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(saved->inactive_order_ids, ev.inactive_order_ids);
+    EXPECT_FALSE(reader.next());
+    std::remove(path.c_str());
 }
 
 TEST(BinaryLogRoundTrip, RejectsBadMagic) {

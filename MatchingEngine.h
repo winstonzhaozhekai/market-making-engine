@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -50,6 +51,12 @@ public:
     SubmitResult add_order(Order order, OrderType type,
                            uint64_t aggressor_trade_id = 0);
 
+    // Historical book updates reproduce the tape even during locked markets.
+    void rest_displayed_order(const Order& order, std::vector<uint64_t>& withdrawn);
+    void replay_execution(uint64_t id, int qty, uint64_t trade_id,
+                          std::chrono::system_clock::time_point ts, std::vector<FillEvent>& maker_fills);
+    void reduce_resting_quantity(uint64_t id, int qty);
+
     // O(1) cancel by id. Returns false if id not resting.
     bool cancel_order(uint64_t id);
 
@@ -76,6 +83,8 @@ public:
     // 0 if (depth, pos) is out of range.
     uint64_t    order_id_at_queue_pos(Side s, std::size_t depth,
                                        std::size_t pos) const;
+    struct RestingPrice { Side side; Ticks price; };
+    std::optional<RestingPrice> resting_price(uint64_t id) const;
     bool        contains(uint64_t id) const;
     int         leaves_qty_of(uint64_t id) const;       // -1 if not resting
     OrderStatus status_of(uint64_t id) const;           // CANCELED if not resting
@@ -84,7 +93,7 @@ private:
     struct OrderNode {
         uint64_t      order_id;
         Side          side;
-        OrderType     type;
+        bool          historical;
         Ticks         price;
         int           original_qty;
         int           leaves_qty;
@@ -134,7 +143,7 @@ private:
                            std::vector<FillEvent>& fills);
 
     void unlink_node_from_book(OrderNode* n);
-    void rest_node(OrderNode* n);
+    void rest_order(const Order& order, int remaining, OrderStatus status, bool historical);
 };
 
 #endif // MATCHING_ENGINE_H

@@ -18,7 +18,8 @@
 //   ask_levels        u16 count, then count × OrderLevel
 //   trades            u16 count, then count × Trade (29 B each)
 //   partial_fills     u16 count, then count × PartialFillEvent (32 B each)
-//   mm_fills          u16 count, then count × FillEvent (37 B each)
+//   mm_fills          u16 count, then count × FillEvent (41 B each)
+//   inactive_order_ids optional trailing u64 IDs (record length delimits them)
 
 #include <atomic>
 #include <chrono>
@@ -65,9 +66,18 @@ public:
     SpscMdLogger(const SpscMdLogger&) = delete;
     SpscMdLogger& operator=(const SpscMdLogger&) = delete;
 
-    uint64_t drops() const { return ring_.drops(); }
+    uint64_t drops() const { return ring_.drops() + oversized_drops_.load(std::memory_order_relaxed); }
 
     void log_event(const MarketDataEvent& ev) {
+        // Check the complete wire size before writing into the stack buffer.
+        const std::size_t bytes = mme_log::framed_size(40 + 6 * sizeof(uint16_t)
+            + ev.instrument.size() + 28 * ev.bid_levels.size() + 28 * ev.ask_levels.size()
+            + 29 * ev.trades.size() + 32 * ev.partial_fills.size() + 41 * ev.mm_fills.size()
+            + sizeof(uint64_t) * ev.inactive_order_ids.size());
+        if (bytes > kRecordBufBytes) {
+            ++oversized_drops_;
+            return;
+        }
         char buf[kRecordBufBytes];
         // Reserve 5 bytes for the record header (filled in at the end once
         // payload length is known). Write payload starting at buf+5.
@@ -87,17 +97,10 @@ public:
         write_trades(w, ev.trades);
         write_partial_fills(w, ev.partial_fills);
         write_mm_fills(w, ev.mm_fills);
+        for (auto id : ev.inactive_order_ids) mme_log::put<uint64_t>(w, id);
 
         const std::size_t payload_len =
             static_cast<std::size_t>(w - payload_start);
-        // Bounds check: defensive — fires only on malformed inputs that
-        // would otherwise overflow the stack buffer. In production this
-        // would be a hard assert.
-        if (payload_len > kRecordBufBytes - (sizeof(uint32_t) + 1u)) {
-            // Truncate by dropping. Caller can detect via drops().
-            ring_.drops();  // already counted via the absence of try_push
-            return;
-        }
         const std::size_t total = sizeof(uint32_t) + 1u + payload_len;
         mme_log::write_record_header(
             buf, mme_log::RecordType::MD_EVENT,
@@ -106,6 +109,7 @@ public:
     }
 
 private:
+    std::atomic<uint64_t> oversized_drops_{0};
     static int64_t ts_ns(std::chrono::system_clock::time_point ts) {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(
             ts.time_since_epoch()).count();

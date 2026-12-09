@@ -3,6 +3,7 @@
 #include "include/MdLogReader.h"
 #include "include/SpscMdLogger.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -113,22 +114,22 @@ MarketDataEvent MarketSimulator::generate_event() {
         return replay_events[replay_index++];
     }
 
-    if (!latency_) {
-        return produce_raw_md_event();
-    }
-    return generate_event_with_latency();
+    auto md = latency_ ? generate_event_with_latency() : produce_raw_md_event();
+    if (event_logger_) event_logger_->log_event(md);
+    return md;
 }
 
 MarketDataEvent MarketSimulator::produce_raw_md_event() {
     trades_buf_.clear();
     mm_fills_buf_.clear();
 
+    std::vector<uint64_t> withdrawn;
     if (itch_) {
         // M10 ITCH replay: drive the matching engine off the next book-
         // affecting message on the tape. Resting flow is ITCH; MM-resting
         // flow (kMmOrderTag) intermingles in the same engine FIFO and
-        // gets filled when ITCH `E` (Execute) injects IOC aggressors.
-        step_itch_replay(trades_buf_, mm_fills_buf_);
+        // can fill when an ITCH execution reaches its queue position.
+        step_itch_replay(trades_buf_, mm_fills_buf_, withdrawn);
     } else if (qr_) {
         // M9 QueueReactive path: brownian mid is skipped (price discovery
         // is implicit in HLR market-order-driven inside depletion +
@@ -214,10 +215,9 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
         event_creation_time,
         ++sequence_number
     };
-    if (itch_) event.exchange_timestamp_ns = itch_->last_timestamp_ns;
-
-    if (event_logger_) {
-        event_logger_->log_event(event);
+    if (itch_) {
+        event.exchange_timestamp_ns = itch_->last_timestamp_ns;
+        event.inactive_order_ids = std::move(withdrawn);
     }
 
     trades_buf_.reserve(4);
@@ -242,11 +242,12 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
 MarketDataEvent MarketSimulator::generate_event_with_latency() {
     constexpr std::int64_t kProductionStepNs = 1000;  // 1 µs / event
     auto& L = *latency_;
+    std::vector<uint64_t> rejected;
 
     while (true) {
         L.sim_clock_ns += kProductionStepNs;
 
-        drain_ack_queue();
+        drain_ack_queue(rejected);
 
         MarketDataEvent raw = produce_raw_md_event();
 
@@ -288,18 +289,22 @@ MarketDataEvent MarketSimulator::generate_event_with_latency() {
                 pending.md.mm_fills.push_back(std::move(pf.fill));
             }
 
+            pending.md.inactive_order_ids = std::move(rejected);
             return std::move(pending.md);
         }
     }
 }
 
-void MarketSimulator::drain_ack_queue() {
+void MarketSimulator::drain_ack_queue(std::vector<uint64_t>& rejected) {
     auto& L = *latency_;
     while (!L.ack_queue.empty() &&
            L.ack_queue.front().land_time_ns <= L.sim_clock_ns) {
         auto po = std::move(L.ack_queue.front());
         L.ack_queue.pop_front();
-        matching_engine.add_order(std::move(po.order), po.type);
+        const auto id = po.order.order_id;
+        if (matching_engine.add_order(std::move(po.order), po.type).status == OrderStatus::REJECTED) {
+            rejected.push_back(id);
+        }
     }
 }
 
@@ -707,30 +712,15 @@ void MarketSimulator::load_binary_event_log(const std::string& path) {
 // engine's FIFO insertion order automatically: whoever called
 // add_order() first for a given price level sits earlier in the queue.
 //
-// For ITCH `E` (Execute) messages, we inject a same-price IOC aggressor
-// from the opposite side for the executed_shares amount. The engine
-// matches by price-time priority; if MM is at the same price with
-// earlier queue position than the named ITCH ref, MM gets filled first.
-// We tag-split SubmitResult.fills:
-//   - MM fills (kMmOrderTag bit set)   → mm_fills (visible to MM/PnL)
-//   - ITCH fills (kItchOrderTag bit set) → consume from the named ref;
-//     if the engine consumed fewer ITCH-side shares than ITCH expected
-//     (because MM absorbed some), we amend the named ref down by the
-//     residual to keep our mirror in lockstep with the exchange's view.
-//
-// `C` (Execute With Price), `X` (Cancel partial), `D` (Delete), `U`
-// (Replace) follow direct engine ops (amend_order / cancel_order). `P`
-// (Trade Non-Cross) is a hidden-liquidity print that does not touch the
-// book; we emit a Trade event for the strategy's tape-aware logic.
+// Historical executions debit their named tape order. Simulated fills are
+// attributed separately according to price/time priority in the shared book.
 
 Ticks MarketSimulator::itch_price_to_ticks(std::uint32_t price_x10000) const {
-    // ITCH price encoding is integer × 1e-4 dollars. We round to the
-    // nearest engine tick — this lossy-rounds sub-tick prices (which
-    // appear on `C` (Execute With Price) and on penny-pilot symbols
-    // with sub-penny ticks), but for the default tick_size = 0.01
-    // regime every standard ITCH price hits an exact tick.
-    const double dollars = static_cast<double>(price_x10000) * 1e-4;
-    return instrument_.to_ticks(dollars);
+    if (price_x10000 == 0) return 0;
+    // The book reserves zero for an absent price. Positive sub-tick orders
+    // on the feed must still be present for later cancels and executions.
+    const double units_per_tick = instrument_.tick_size * 10'000.0;
+    return std::max<Ticks>(1, std::llround(price_x10000 / units_per_tick));
 }
 
 void MarketSimulator::init_itch_replay() {
@@ -796,25 +786,8 @@ void MarketSimulator::init_itch_replay() {
     itch_.emplace(std::move(st));
 }
 
-namespace {
-
-// Helper: pop the engine-id matching `engine_id` from FIFO `fifo`.
-// Returns true if removed. Used for MM-absorb residual reconciliation.
-template <typename Fifo>
-bool fifo_erase(Fifo& fifo, std::uint64_t engine_id) {
-    for (auto it = fifo.begin(); it != fifo.end(); ++it) {
-        if (*it == engine_id) {
-            fifo.erase(it);
-            return true;
-        }
-    }
-    return false;
-}
-
-}  // namespace
-
-void MarketSimulator::step_itch_replay(std::vector<Trade>&     trades,
-                                       std::vector<FillEvent>& mm_fills) {
+void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<FillEvent>& mm_fills,
+                                       std::vector<uint64_t>& withdrawn) {
     auto& st = *itch_;
 
     // Walk forward consuming non-matching / metadata messages until we
@@ -862,175 +835,64 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>&     trades,
                 std::chrono::nanoseconds{exchange_ns})};
         simulation_clock = ts;
 
+        const auto display = [&](std::uint64_t ref, Side side, std::uint32_t price, std::uint32_t shares) {
+            const Ticks px = itch_price_to_ticks(price);
+            matching_engine.rest_displayed_order(Order(kItchOrderTag | ref, side, px,
+                                                       static_cast<int>(shares), ts), withdrawn);
+        };
         switch (type) {
-        case 'A': {
-            const auto m = mme::itch::decode_add_order(frame.payload);
-            const Side  side = (m.side == 'B') ? Side::BUY : Side::SELL;
-            const Ticks px   = itch_price_to_ticks(m.price_x10000);
-            const std::uint64_t eng_id = kItchOrderTag | m.order_ref;
-            Order o(eng_id, side, px, static_cast<int>(m.shares), ts);
-            matching_engine.add_order(std::move(o), OrderType::POST_ONLY);
-            st.ref_price[m.order_ref] = ItchRefInfo{side, px};
-            return;
-        }
+        case 'A':
         case 'F': {
-            const auto m = mme::itch::decode_add_order_attributed(frame.payload);
-            const Side  side = (m.side == 'B') ? Side::BUY : Side::SELL;
-            const Ticks px   = itch_price_to_ticks(m.price_x10000);
-            const std::uint64_t eng_id = kItchOrderTag | m.order_ref;
-            Order o(eng_id, side, px, static_cast<int>(m.shares), ts);
-            matching_engine.add_order(std::move(o), OrderType::POST_ONLY);
-            st.ref_price[m.order_ref] = ItchRefInfo{side, px};
+            // The attributed add has the same order fields followed by the MPID.
+            const auto m = mme::itch::decode_add_order(frame.payload);
+            display(m.order_ref, m.side == 'B' ? Side::BUY : Side::SELL, m.price_x10000, m.shares);
             return;
         }
         case 'E': {
             const auto m = mme::itch::decode_order_executed(frame.payload);
-            auto it = st.ref_price.find(m.order_ref);
-            if (it == st.ref_price.end()) {
-                // Order we never saw an add for (replay started mid-day).
-                // Silently skip the execution; emit no MD event for this
-                // step and continue to the next message.
-                continue;
-            }
-            const Side  resting_side = it->second.side;
-            const Ticks resting_px   = it->second.price;
-            const Side  aggressor    = (resting_side == Side::BUY)
-                                           ? Side::SELL : Side::BUY;
-            const std::uint64_t eng_id   = kItchOrderTag | m.order_ref;
-            const std::uint64_t trade_id =
-                kTradeIdTag | static_cast<std::uint64_t>(m.match_number);
-
-            // Inject IOC aggressor at the resting price. Engine matches
-            // by price-time; MM at earlier queue position absorbs first.
-            Order ioc(trade_id, aggressor, resting_px,
-                      static_cast<int>(m.executed_shares), ts);
-            auto result = matching_engine.add_order(
-                std::move(ioc), OrderType::IOC, trade_id);
-
-            int itch_consumed_units = 0;
-            int mm_absorbed_units   = 0;
-            for (const auto& fill : result.fills) {
-                if ((fill.order_id & kItchOrderTag) != 0) {
-                    itch_consumed_units += fill.fill_qty;
-                } else {
-                    mm_fills.push_back(fill);
-                    mm_absorbed_units += fill.fill_qty;
-                }
-            }
-            // Emit a single Trade summarizing the aggressor side at the
-            // resting price (matches the M9 convention).
-            const int total_filled = itch_consumed_units + mm_absorbed_units;
-            if (total_filled > 0) {
-                trades.emplace_back(Trade{
-                    aggressor, resting_px, total_filled, trade_id, ts
-                });
-            }
-
-            // Reconcile mirror with ITCH's view: ITCH expects the named
-            // ref to have lost `executed_shares`; the engine actually
-            // removed `itch_consumed_units` from it (MM absorbed the
-            // rest before the IOC reached it). Amend the named ref down
-            // by `mm_absorbed_units` to close the gap. amend with
-            // new_qty <= leaves_qty preserves queue position.
-            if (mm_absorbed_units > 0 && matching_engine.contains(eng_id)) {
-                const int leaves = matching_engine.leaves_qty_of(eng_id);
-                const int target = std::max(0, leaves - mm_absorbed_units);
-                if (target == 0) {
-                    matching_engine.cancel_order(eng_id);
-                } else {
-                    matching_engine.amend_order(eng_id, resting_px, target, ts);
-                }
-            }
-            // If the engine fully consumed the ITCH ref, drop the map
-            // entry so a stale future message can't double-resolve it.
-            if (!matching_engine.contains(eng_id)) {
-                st.ref_price.erase(it);
-            }
+            const auto id = kItchOrderTag | m.order_ref;
+            const auto resting = matching_engine.resting_price(id);
+            if (!resting) continue; // An excerpt can start after the add.
+            const auto trade_id = kTradeIdTag | m.match_number;
+            const auto aggressor = resting->side == Side::BUY ? Side::SELL : Side::BUY;
+            const int qty = static_cast<int>(m.executed_shares);
+            matching_engine.replay_execution(id, qty, trade_id, ts, mm_fills);
+            trades.push_back({aggressor, resting->price, qty, trade_id, ts});
             return;
         }
         case 'C': {
             const auto m = mme::itch::decode_order_executed_with_price(frame.payload);
-            auto it = st.ref_price.find(m.order_ref);
-            if (it == st.ref_price.end()) {
-                continue;
-            }
-            // Hidden-price execution: v1 amend-only path. Does not
-            // inject visible-book IOC, so MM is not affected by `C`
-            // messages. (See the M10 Deferred section in ROADMAP.)
-            const Ticks resting_px = it->second.price;
-            const Side  resting_side = it->second.side;
-            const Side  aggressor    = (resting_side == Side::BUY)
-                                           ? Side::SELL : Side::BUY;
-            const std::uint64_t eng_id   = kItchOrderTag | m.order_ref;
-            const std::uint64_t trade_id =
-                kTradeIdTag | static_cast<std::uint64_t>(m.match_number);
-            const int leaves = matching_engine.leaves_qty_of(eng_id);
-            if (leaves > 0) {
-                const int target =
-                    std::max(0, leaves - static_cast<int>(m.executed_shares));
-                if (target == 0) {
-                    matching_engine.cancel_order(eng_id);
-                    st.ref_price.erase(it);
-                } else {
-                    matching_engine.amend_order(eng_id, resting_px, target, ts);
-                }
-            }
-            // Emit a Trade at the explicit execution_price (NOT the
-            // resting price), since the print is what tape consumers
-            // see. The aggressor side is the opposite of the resting
-            // order.
-            if (m.printable == 'Y' && m.executed_shares > 0) {
-                trades.emplace_back(Trade{
-                    aggressor,
-                    itch_price_to_ticks(m.execution_price_x10000),
-                    static_cast<int>(m.executed_shares),
-                    trade_id, ts
-                });
+            const auto id = kItchOrderTag | m.order_ref;
+            const auto resting = matching_engine.resting_price(id);
+            if (!resting) continue;
+            const int qty = static_cast<int>(m.executed_shares);
+            matching_engine.reduce_resting_quantity(id, qty);
+            if (m.printable == 'Y') {
+                const auto aggressor = resting->side == Side::BUY ? Side::SELL : Side::BUY;
+                trades.push_back({aggressor, itch_price_to_ticks(m.execution_price_x10000),
+                                  qty, kTradeIdTag | m.match_number, ts});
             }
             return;
         }
         case 'X': {
             const auto m = mme::itch::decode_order_cancel(frame.payload);
-            auto it = st.ref_price.find(m.order_ref);
-            if (it == st.ref_price.end()) continue;
-            const std::uint64_t eng_id = kItchOrderTag | m.order_ref;
-            const int leaves = matching_engine.leaves_qty_of(eng_id);
-            if (leaves <= 0) continue;
-            const int target =
-                std::max(0, leaves - static_cast<int>(m.canceled_shares));
-            if (target == 0) {
-                matching_engine.cancel_order(eng_id);
-                st.ref_price.erase(it);
-            } else {
-                matching_engine.amend_order(eng_id, it->second.price,
-                                            target, ts);
-            }
+            const auto id = kItchOrderTag | m.order_ref;
+            if (!matching_engine.contains(id)) continue;
+            matching_engine.reduce_resting_quantity(id, static_cast<int>(m.canceled_shares));
             return;
         }
         case 'D': {
             const auto m = mme::itch::decode_order_delete(frame.payload);
-            const std::uint64_t eng_id = kItchOrderTag | m.order_ref;
-            matching_engine.cancel_order(eng_id);
-            st.ref_price.erase(m.order_ref);
+            matching_engine.cancel_order(kItchOrderTag | m.order_ref);
             return;
         }
         case 'U': {
             const auto m = mme::itch::decode_order_replace(frame.payload);
-            const std::uint64_t orig_eng_id = kItchOrderTag | m.orig_order_ref;
-            auto it = st.ref_price.find(m.orig_order_ref);
-            Side side = Side::BUY;
-            if (it != st.ref_price.end()) {
-                side = it->second.side;
-                st.ref_price.erase(it);
-            }
-            matching_engine.cancel_order(orig_eng_id);
-
-            const Ticks new_px = itch_price_to_ticks(m.new_price_x10000);
-            const std::uint64_t new_eng_id = kItchOrderTag | m.new_order_ref;
-            Order o(new_eng_id, side, new_px,
-                    static_cast<int>(m.new_shares), ts);
-            matching_engine.add_order(std::move(o), OrderType::POST_ONLY);
-            st.ref_price[m.new_order_ref] = ItchRefInfo{side, new_px};
+            const auto id = kItchOrderTag | m.orig_order_ref;
+            const auto resting = matching_engine.resting_price(id);
+            if (!resting) continue;
+            matching_engine.cancel_order(id);
+            display(m.new_order_ref, resting->side, m.new_price_x10000, m.new_shares);
             return;
         }
         case 'P': {

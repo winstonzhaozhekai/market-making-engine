@@ -2,12 +2,14 @@
 
 #include <chrono>
 #include <memory>
+#include <filesystem>
 
 #include "MarketDataEvent.h"
 #include "MarketMaker.h"
 #include "MarketSimulator.h"
 #include "Order.h"
 #include "include/Instrument.h"
+#include "include/MdLogReader.h"
 #include "include/Logger.h"
 #include "include/RiskManager.h"
 #include "include/SimulationConfig.h"
@@ -106,6 +108,38 @@ TEST(MMQuoteAmend, unchanged_quote_emits_no_engine_message) {
     EXPECT_EQ(f.engine().order_id_at_queue_pos(Side::SELL, 0, 0), ask_id_1);
     EXPECT_EQ(f.engine().leaves_qty_of(bid_id_1), 5);
     EXPECT_EQ(f.engine().leaves_qty_of(ask_id_1), 5);
+}
+
+TEST(MMQuoteAmend, retries_unchanged_quote_after_delayed_exchange_rejection) {
+    Fixture f;
+    f.cfg.ack_latency.kind = mme::LatencyDistribution::Constant;
+    f.cfg.ack_latency.mean_ns = 1000;
+    f.cfg.event_log_path = (std::filesystem::temp_directory_path() / "mme_gateway_reject.bin").string();
+    f.sim = std::make_unique<MarketSimulator>(f.cfg);
+    // Place the exchange ask first. The maker quotes a stale bid that crosses it.
+    constexpr uint64_t seller = 17;
+    const auto ask = f.ins.to_ticks(90);
+    const auto market = f.sim->generate_event();
+    ASSERT_EQ(f.sim->submit_order(Order(seller, Side::SELL, ask, 100, at(0)),
+                                  OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
+    f.stub->next = quote(ask, f.ins.to_ticks(110), 5, 5);
+    f.mm->on_market_data(market, *f.sim);
+    auto rejection_tick = f.sim->generate_event();
+    ASSERT_TRUE(f.engine().empty(Side::BUY));
+    ASSERT_EQ(rejection_tick.inactive_order_ids.size(), 1u);
+    ASSERT_TRUE(f.sim->cancel_order(seller));
+    f.mm->on_market_data(rejection_tick, *f.sim);
+    f.sim->generate_event();
+    ASSERT_FALSE(f.engine().empty(Side::BUY));
+    EXPECT_EQ(f.engine().best_price(Side::BUY), ask);
+    EXPECT_EQ(f.mm->get_total_fills(), 0);
+    f.sim.reset(); // Flush the event log.
+    MdLogReader log(f.cfg.event_log_path);
+    ASSERT_TRUE(log.next());
+    const auto saved = log.next();
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(saved->inactive_order_ids, rejection_tick.inactive_order_ids);
+    std::filesystem::remove(f.cfg.event_log_path);
 }
 
 TEST(MMQuoteAmend, books_fill_that_removes_last_bid) {

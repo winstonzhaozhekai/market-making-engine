@@ -49,6 +49,8 @@ struct MarketDataEvent {
     int64_t sequence_number;
     // ITCH nanoseconds since midnight, including precision beyond system_clock.
     std::optional<std::int64_t> exchange_timestamp_ns{};
+    // Delayed exchange rejects and passive quotes withdrawn during tape replay.
+    std::vector<uint64_t> inactive_order_ids{};
 };
 
 #endif

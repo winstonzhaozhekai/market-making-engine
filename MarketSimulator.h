@@ -8,7 +8,6 @@
 #include <optional>
 #include <random>
 #include <string>
-#include <unordered_map>
 #include <vector>
 #include "MarketDataEvent.h"
 #include "MatchingEngine.h"
@@ -124,12 +123,6 @@ private:
     // messages with a different stock_locate are fast-skipped.
     //
     // Engine ids for ITCH-resting orders use `kItchOrderTag | itch_ref`.
-    // `ref_price` maps ITCH ref → (side, ticks) so an E (Execute) message
-    // can submit a price-correct IOC injection at the resting price.
-    struct ItchRefInfo {
-        Side  side;
-        Ticks price;
-    };
     struct ItchReplayState {
         std::vector<std::uint8_t>                      tape;
         std::size_t                                    cursor = 0;
@@ -137,7 +130,6 @@ private:
         bool                                           filter_resolved = false;
         std::array<char, 8>                            symbol{};
         std::int64_t                                   last_timestamp_ns = 0;
-        std::unordered_map<std::uint64_t, ItchRefInfo> ref_price;
     };
     std::optional<ItchReplayState> itch_;
 
@@ -146,7 +138,7 @@ private:
     // (enqueued in feed_queue; mm_fills stripped + deferred via match_queue).
     MarketDataEvent produce_raw_md_event();
     MarketDataEvent generate_event_with_latency();
-    void drain_ack_queue();
+    void drain_ack_queue(std::vector<uint64_t>& rejected);
 
     void initialize_order_book();
     void update_order_book();
@@ -164,8 +156,8 @@ private:
     // / `mm_fills` with the consequences. Throws std::out_of_range when
     // the tape is exhausted (mirrors the SimulationMode::Replay
     // contract).
-    void step_itch_replay(std::vector<Trade>&     trades,
-                          std::vector<FillEvent>& mm_fills);
+    void step_itch_replay(std::vector<Trade>& trades, std::vector<FillEvent>& mm_fills,
+                          std::vector<uint64_t>& withdrawn);
     Ticks itch_price_to_ticks(std::uint32_t price_x10000) const;
     Ticks bid_level_ticks(int level) const;
     Ticks ask_level_ticks(int level) const;

@@ -211,8 +211,10 @@ The harness measures `MarketMaker::on_market_data` per-event with `std::chrono::
 To measure moving a resting quote between price levels, run `bench_matching` and read the `matching_reprice_order` section. On Linux, the suite also records hardware counters and a flamegraph.
 
 ```bash
-./scripts/run_m11_suite.sh --tape data/itch/10152019.NASDAQ_ITCH50 --symbol AAPL
+./scripts/run_m11_suite.sh --tape data/itch/10302019.NASDAQ_ITCH50 --symbol AAPL
 ```
+
+In ITCH replay, each recorded execution debits its named historical order. Trade prints use the recorded size and time, with prices rounded to the nearest positive tick on the configured grid. A simulated quote ahead in price/time priority can fill on a standard order execution (`E`). A historical add or replace that locks or crosses a simulated quote withdraws the quote without generating a fill. In latency simulations, the maker learns about a rejected submission on the next delivered update and can quote again.
 
 The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. An empty midpoint means the book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape.
 

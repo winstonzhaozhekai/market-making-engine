@@ -162,6 +162,21 @@ TEST(ItchReplay, AddRestsOrderInEngine) {
     EXPECT_EQ(ev.bid_levels[0].size, 100);
 }
 
+TEST(ItchReplay, SubTickDisplayAndExecutionUseTheNearestPositiveTick) {
+    TapeBuilder tape;
+    tape.stock_directory(kLocate, kSym, 0);
+    tape.add_order(kLocate, 1, 1, 'B', 1, kSym, 1);    // $0.0001
+    tape.executed(kLocate, 2, 1, 1, 42);
+    tape.add_order(kLocate, 3, 2, 'B', 1, kSym, 5950); // $0.5950
+    MarketSimulator sim(make_cfg(tape.write_to_tempfile("SubTick")));
+
+    EXPECT_EQ(sim.generate_event().best_bid_price, 1);
+    const auto execution = sim.generate_event();
+    ASSERT_EQ(execution.trades.size(), 1u);
+    EXPECT_EQ(execution.trades.front().price, 1);
+    EXPECT_EQ(sim.generate_event().best_bid_price, 60);
+}
+
 TEST(ItchReplay, BookAndExecutionShareExchangeTime) {
     constexpr std::int64_t ts_ns = 34'200'123'456'789;
     const auto ts = std::chrono::system_clock::time_point{
@@ -311,16 +326,8 @@ TEST(ItchReplay, ThrowsOnNonZeroLatency) {
 
 // ---- M10/3 MM queue-position-vs-ITCH interaction tests --------------
 //
-// The matching engine's price-time-priority FIFO is the single source of
-// truth for who-fills-when. These tests cover three scenarios that
-// collectively prove the wiring layer respects it: MM joining after an
-// ITCH-resting order at the same price sits behind it; MM joining first
-// gets the fill priority; MM at a better price absorbs flow that ITCH
-// claimed went to a worse-priced order, and the mirror is amended to
-// keep our ITCH reflection consistent with the tape.
-//
-// MM is injected via the same MarketSimulator::submit_order path the
-// other simulation modes use. The MM order_id uses kMmOrderTag.
+// The tape names the historical order to debit. Price/time priority
+// determines whether a simulated quote also receives a fill.
 
 namespace {
 constexpr std::uint64_t kMmOrderTag   = 1ULL << 48;
@@ -331,6 +338,77 @@ Order make_mm_order(std::uint64_t local_id, Side s, Ticks px, int qty,
     return Order(kMmOrderTag | local_id, s, px, qty, ts);
 }
 }  // namespace
+
+TEST(ItchReplayMm, PassiveAddPreservesRecordedExecutionWithOrWithoutMaker) {
+    TapeBuilder tape;
+    tape.stock_directory(kLocate, kSym, 0);
+    tape.add_order(kLocate, 1, 1, 'B', 10, kSym, 999800);
+    tape.add_order(kLocate, 2, 2, 'S', 10, kSym, 1000400);
+    tape.add_order(kLocate, 3, 3, 'S', 10, kSym, 999900);
+    tape.executed(kLocate, 4, 3, 5, 77);
+    const auto path = tape.write_to_tempfile("PassiveCross");
+    for (bool with_maker : {false, true}) {
+        SCOPED_TRACE(with_maker);
+        MarketSimulator sim(make_cfg(path));
+        sim.generate_event();
+        const auto md = sim.generate_event();
+        if (with_maker) {
+            ASSERT_EQ(sim.submit_order(make_mm_order(1, Side::BUY, 10000, 5, md.timestamp),
+                                       OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
+        }
+        const auto add = sim.generate_event();
+        if (with_maker) EXPECT_EQ(add.inactive_order_ids, std::vector<uint64_t>{kMmOrderTag | 1});
+        else EXPECT_TRUE(add.inactive_order_ids.empty());
+        EXPECT_EQ(add.best_ask_price, 9999);
+        EXPECT_TRUE(add.mm_fills.empty());
+        EXPECT_FALSE(sim.get_matching_engine().contains(kMmOrderTag | 1));
+        const auto execution = sim.generate_event();
+        ASSERT_EQ(execution.trades.size(), 1u);
+        EXPECT_EQ(execution.trades.front().price, 9999);
+        EXPECT_EQ(execution.trades.front().size, 5);
+        EXPECT_EQ(execution.exchange_timestamp_ns, 4);
+        EXPECT_TRUE(execution.mm_fills.empty());
+        EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 3), 5);
+    }
+}
+
+TEST(ItchReplayMm, ExecutionDecrementsOnlyTheNamedHistoricalOrder) {
+    TapeBuilder tape;
+    tape.stock_directory(kLocate, kSym, 0);
+    tape.add_order(kLocate, 1, 1, 'B', 10, kSym, 999900);
+    tape.add_order(kLocate, 2, 2, 'B', 10, kSym, 999900);
+    tape.executed(kLocate, 3, 2, 7, 77);
+    MarketSimulator sim(make_cfg(tape.write_to_tempfile("NamedExecution")));
+    sim.generate_event();
+    sim.generate_event();
+    auto execution = sim.generate_event();
+    ASSERT_EQ(execution.trades.size(), 1u);
+    EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 1), 10);
+    EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 2), 3);
+}
+
+TEST(ItchReplayMm, ReplaceAtMakerAskWithdrawsOnlyCrossedQuotes) {
+    TapeBuilder tape;
+    tape.stock_directory(kLocate, kSym, 0);
+    tape.add_order(kLocate, 1, 1, 'B', 10, kSym, 999800);
+    tape.replace(kLocate, 2, 1, 3, 12, 1000000);
+    tape.executed(kLocate, 3, 3, 7, 42);
+    MarketSimulator sim(make_cfg(tape.write_to_tempfile("ReplaceAtAsk")));
+    const auto md = sim.generate_event();
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(sim.submit_order(make_mm_order(i + 1, Side::SELL, 9999 + i, 5, md.timestamp),
+                                   OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
+    }
+    const auto replace = sim.generate_event();
+    EXPECT_EQ(replace.inactive_order_ids, (std::vector<uint64_t>{kMmOrderTag | 1, kMmOrderTag | 2}));
+    EXPECT_TRUE(replace.mm_fills.empty());
+    EXPECT_EQ(replace.best_bid_price, 10000);
+    EXPECT_EQ(replace.best_ask_price, 10001);
+    const auto execution = sim.generate_event();
+    ASSERT_EQ(execution.trades.size(), 1u);
+    EXPECT_EQ(execution.trades.front().size, 7);
+    EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 3), 5);
+}
 
 TEST(ItchReplayMm, MmJoiningAfterItchSitsBehindInFifo) {
     TapeBuilder t;
@@ -372,8 +450,7 @@ TEST(ItchReplayMm, MmJoiningBeforeItchGetsFillPriority) {
     const auto& eng = sim.get_matching_engine();
     // MM is FIFO-ahead → absorbs the 30 first.
     EXPECT_EQ(eng.leaves_qty_of(kMmOrderTag   | 1ULL), 20);
-    // Engine never touched ITCH ref 1, but the mirror was amended down
-    // by mm_absorbed=30 to keep ITCH's stated leaves correct.
+    // The tape also debits 30 from ref 1.
     EXPECT_EQ(eng.leaves_qty_of(kItchOrderTag | 1ULL), 70);
     ASSERT_EQ(ev.mm_fills.size(), 1u);
     EXPECT_EQ(ev.mm_fills[0].fill_qty, 30);
@@ -399,23 +476,16 @@ TEST(ItchReplayMm, MmAtBetterPriceAbsorbsItchExecuteFlow) {
     auto ev = sim.generate_event();  // ITCH E
 
     const auto& eng = sim.get_matching_engine();
-    // Injected IOC sells 30 @ limit $99.98. Engine walks the BID side
-    // best-first: hits MM at $99.99 (price-improved fill), absorbs 30.
+    // The better-priced simulated bid fills at $99.99.
     EXPECT_EQ(eng.leaves_qty_of(kMmOrderTag   | 1ULL), 70);
-    // ITCH ref 1 still has 50 in the engine — but the mirror was
-    // amended down by mm_absorbed=30 to keep ITCH's view consistent.
     EXPECT_EQ(eng.leaves_qty_of(kItchOrderTag | 1ULL), 20);
     ASSERT_EQ(ev.mm_fills.size(), 1u);
     EXPECT_EQ(ev.mm_fills[0].fill_qty, 30);
-    // Fill price is MM's resting price ($99.99), not the ITCH price.
     EXPECT_EQ(ev.mm_fills[0].price, 9999);
 }
 
 TEST(ItchReplayMm, FullItchExecuteWithMmPartialAbsorption) {
-    // ITCH says ref 1 had 100 executed. MM is at same price with 30 shares
-    // and FIFO priority. MM absorbs 30; ITCH ref's leaves go from 100→30
-    // via engine, then mirror amend takes it down by mm_absorbed=30
-    // again to land at the ITCH-stated leaves of 0 → cancel.
+    // The tape executes all 100 shares. The earlier simulated bid can fill 30.
     TapeBuilder t;
     t.stock_directory(kLocate, kSym, 100ULL);
     t.add_order(kLocate, 200ULL, /*ref=*/1, 'B', 100, kSym, 999900);
@@ -432,8 +502,6 @@ TEST(ItchReplayMm, FullItchExecuteWithMmPartialAbsorption) {
     const auto& eng = sim.get_matching_engine();
     // MM fully absorbed.
     EXPECT_FALSE(eng.contains(kMmOrderTag | 1ULL));
-    // ITCH ref 1: engine consumed 70 (100 - 30 MM absorbed) and the
-    // mirror amend should bring leaves to 0 → cancel.
     EXPECT_FALSE(eng.contains(kItchOrderTag | 1ULL));
     ASSERT_EQ(ev.mm_fills.size(), 1u);
     EXPECT_EQ(ev.mm_fills[0].fill_qty, 30);

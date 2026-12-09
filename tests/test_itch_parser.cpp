@@ -18,6 +18,20 @@ itch::CommonHeader make_hdr(std::uint16_t locate, std::uint64_t ts_ns) {
 
 // ---- Length table ---------------------------------------------------
 
+TEST(ItchParser, AttributedAddUsesNasdaqPriceAndMpidOffsets) {
+    std::uint8_t wire[40]{};
+    wire[0] = 'F';
+    wire[34] = 0x12;
+    wire[35] = 0x34;
+    std::memcpy(wire + 36, "ABCD", 4);
+    const auto order = mme::itch::decode_add_order_attributed(wire + 1);
+    EXPECT_EQ(order.price_x10000, 0x1234u);
+    EXPECT_EQ(std::memcmp(order.attribution, "ABCD", 4), 0);
+    std::uint8_t encoded[40]{};
+    mme::itch::encode_add_order_attributed(encoded, order);
+    EXPECT_EQ(std::memcmp(encoded, wire, sizeof(wire)), 0);
+}
+
 TEST(ItchLengths, NasdaqV5Reference) {
     EXPECT_EQ(itch::message_length('S'), 12u);
     EXPECT_EQ(itch::message_length('R'), 39u);

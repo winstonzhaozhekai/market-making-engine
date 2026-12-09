@@ -89,9 +89,10 @@ private:
         read_trades(p, ev.trades);
         read_partial_fills(p, ev.partial_fills);
         read_mm_fills(p, ev.mm_fills);
-        if (p != end) {
+        if (p > end || (end - p) % sizeof(uint64_t) != 0) {
             throw std::runtime_error("MdLogReader: payload trailing bytes");
         }
+        while (p < end) ev.inactive_order_ids.push_back(mme_log::take<uint64_t>(p));
         return ev;
     }
 

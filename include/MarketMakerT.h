@@ -69,6 +69,12 @@ public:
             on_fill(fill);
         }
 
+        for (const uint64_t id : md.inactive_order_ids) {
+            for (auto& slot : active_orders_) {
+                if (slot && slot->order_id == id) slot.reset();
+            }
+        }
+
         if (md.bid_levels.empty() || md.ask_levels.empty()) {
             if (has_last_event_ && !md.mm_fills.empty()) {
                 accounting_.mark_to_market(get_mark_price());

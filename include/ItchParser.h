@@ -197,8 +197,7 @@ struct StockTradingAction {
 };
 
 // Add Order (A) and Add Order Attributed (F). F differs only by a 4-byte
-// MPID attribution field between stock and price; we keep them separate
-// to avoid lying about the byte layout.
+// MPID attribution field following the price.
 struct AddOrder {
     CommonHeader  hdr;
     std::uint64_t order_ref;
@@ -315,8 +314,8 @@ inline AddOrderAttributed decode_add_order_attributed(const std::uint8_t* p) noe
     m.side          = static_cast<char>(p[18]);
     m.shares        = read_be32(p + 19);
     std::memcpy(m.stock, p + 23, 8);
-    std::memcpy(m.attribution, p + 31, 4);
-    m.price_x10000  = read_be32(p + 35);
+    m.price_x10000  = read_be32(p + 31);
+    std::memcpy(m.attribution, p + 35, 4);
     return m;
 }
 
@@ -425,8 +424,8 @@ inline std::size_t encode_add_order_attributed(std::uint8_t* out,
     out[19] = static_cast<std::uint8_t>(m.side);
     write_be32(out + 20, m.shares);
     std::memcpy(out + 24, m.stock, 8);
-    std::memcpy(out + 32, m.attribution, 4);
-    write_be32(out + 36, m.price_x10000);
+    write_be32(out + 32, m.price_x10000);
+    std::memcpy(out + 36, m.attribution, 4);
     return 40;
 }
 

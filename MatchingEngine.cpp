@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <stdexcept>
 #include <utility>
 
 void MatchingEngine::Level::push_back(OrderNode* n) {
@@ -54,7 +55,13 @@ bool MatchingEngine::would_cross(Side incoming_side, Ticks price) const {
     return !bids_.empty() && price <= bids_.begin()->first;
 }
 
-void MatchingEngine::rest_node(OrderNode* n) {
+void MatchingEngine::rest_order(const Order& order, int remaining, OrderStatus status, bool historical) {
+    OrderNode* n = pool_alloc();
+    *n = OrderNode{
+        order.order_id, order.side, historical, order.price,
+        order.original_qty, remaining, status, order.created_at, order.created_at,
+        nullptr, nullptr
+    };
     if (n->side == Side::BUY) bids_[n->price].push_back(n);
     else                      asks_[n->price].push_back(n);
     lookup_[n->order_id] = n;
@@ -173,16 +180,8 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
         if (marketable)                      return result;  // REJECTED
         if (lookup_.count(order.order_id))   return result;  // duplicate id
 
-        OrderNode* n = pool_alloc();
-        *n = OrderNode{
-            order.order_id, order.side, type, order.price,
-            order.original_qty, order.leaves_qty,
-            OrderStatus::ACKNOWLEDGED,
-            order.created_at, order.created_at,
-            nullptr, nullptr,
-        };
-        rest_node(n);
         result.status = OrderStatus::ACKNOWLEDGED;
+        rest_order(order, order.leaves_qty, result.status, false);
         return result;
     }
 
@@ -212,18 +211,90 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
         return result;
     }
 
-    OrderNode* n = pool_alloc();
-    *n = OrderNode{
-        order.order_id, order.side, type, order.price,
-        order.original_qty, remaining,
-        result.fills.empty() ? OrderStatus::ACKNOWLEDGED
-                             : OrderStatus::PARTIALLY_FILLED,
-        order.created_at, order.created_at,
-        nullptr, nullptr,
-    };
-    rest_node(n);
-    result.status = n->status;
+    result.status = result.fills.empty() ? OrderStatus::ACKNOWLEDGED : OrderStatus::PARTIALLY_FILLED;
+    rest_order(order, remaining, result.status, false);
     return result;
+}
+
+void MatchingEngine::rest_displayed_order(const Order& order, std::vector<uint64_t>& withdrawn) {
+    if (order.leaves_qty <= 0 || order.price <= 0 || contains(order.order_id)) {
+        throw std::runtime_error("Invalid or duplicate displayed order");
+    }
+    // A display is evidence of resting liquidity. Withdraw conflicting simulated
+    // quotes without inventing executions; the tape can itself be locked.
+    const auto collect_crossed = [&](const auto& opposite) {
+        const auto end = opposite.upper_bound(order.price);
+        for (auto level = opposite.begin(); level != end; ++level) {
+            for (auto* n = level->second.head; n; n = n->next) {
+                if (!n->historical) withdrawn.push_back(n->order_id);
+            }
+        }
+    };
+    if (would_cross(order.side, order.price)) {
+        const auto first = withdrawn.size();
+        if (order.side == Side::BUY) collect_crossed(asks_);
+        else collect_crossed(bids_);
+        for (auto i = first; i < withdrawn.size(); ++i) cancel_order(withdrawn[i]);
+    }
+    rest_order(order, order.leaves_qty, OrderStatus::ACKNOWLEDGED, true);
+}
+
+void MatchingEngine::reduce_resting_quantity(uint64_t id, int qty) {
+    const auto found = lookup_.find(id);
+    if (found == lookup_.end()) throw std::runtime_error("Missing resting order for tape reduction");
+    auto* node = found->second;
+    if (qty <= 0 || qty > node->leaves_qty) throw std::runtime_error("Invalid tape quantity reduction");
+    if (qty == node->leaves_qty) {
+        cancel_order(id);
+        return;
+    }
+    node->leaves_qty -= qty;
+    auto& level = node->side == Side::BUY ? bids_.at(node->price) : asks_.at(node->price);
+    level.total_qty -= qty;
+}
+
+void MatchingEngine::replay_execution(uint64_t id, int qty, uint64_t trade_id,
+                                      std::chrono::system_clock::time_point ts,
+                                      std::vector<FillEvent>& maker_fills) {
+    const auto found = lookup_.find(id);
+    if (found == lookup_.end()) throw std::runtime_error("Missing resting order for tape execution");
+    auto* target = found->second;
+    if (qty <= 0 || qty > target->leaves_qty) throw std::runtime_error("Invalid tape execution size");
+
+    // Count queue ahead against the execution budget, but only the named
+    // historical order loses shares on the tape.
+    const auto collect_fills = [&](const auto& book) {
+        int budget = qty;
+        for (const auto& [price, level] : book) {
+            for (auto* n = level.head; n; n = n->next) {
+                if (n == target) return;
+                const int filled = std::min(budget, n->leaves_qty);
+                if (!n->historical) {
+                    maker_fills.push_back({n->order_id, trade_id, n->side, price, filled,
+                                           n->leaves_qty - filled, ts});
+                }
+                budget -= filled;
+                if (budget == 0) return;
+            }
+        }
+    };
+    const auto first = maker_fills.size();
+    if (target->side == Side::BUY) collect_fills(bids_);
+    else collect_fills(asks_);
+    for (auto i = first; i < maker_fills.size(); ++i) {
+        const auto& fill = maker_fills[i];
+        reduce_resting_quantity(fill.order_id, fill.fill_qty);
+        if (fill.leaves_qty > 0) {
+            auto* node = lookup_.at(fill.order_id);
+            node->status = OrderStatus::PARTIALLY_FILLED;
+            node->updated_at = ts;
+        }
+    }
+    if (qty < target->leaves_qty) {
+        target->status = OrderStatus::PARTIALLY_FILLED;
+        target->updated_at = ts;
+    }
+    reduce_resting_quantity(id, qty);
 }
 
 bool MatchingEngine::cancel_order(uint64_t id) {
@@ -359,6 +430,12 @@ uint64_t MatchingEngine::order_id_at_queue_pos(Side s, std::size_t depth,
         return p ? p->order_id : 0;
     };
     return (s == Side::BUY) ? walk(bids_) : walk(asks_);
+}
+
+std::optional<MatchingEngine::RestingPrice> MatchingEngine::resting_price(uint64_t id) const {
+    const auto it = lookup_.find(id);
+    if (it == lookup_.end()) return std::nullopt;
+    return RestingPrice{it->second->side, it->second->price};
 }
 
 bool MatchingEngine::contains(uint64_t id) const {

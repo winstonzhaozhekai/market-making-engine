@@ -15,7 +15,7 @@
 #
 # Recommended metal invocation (after `sudo linux_bench_env.sh apply`):
 #   scripts/run_m11_suite.sh --cpu 2 --rt \
-#       --tape data/itch/01302019.NASDAQ_ITCH50 --symbol AAPL
+#       --tape data/itch/10302019.NASDAQ_ITCH50 --symbol AAPL
 
 set -euo pipefail
 

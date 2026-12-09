@@ -9,8 +9,7 @@
 # committed; this script downloads into data/itch/ (gitignored) and
 # gunzips. The backtest report CSV (small) IS committed by run_m11_suite.sh.
 #
-# Default: 2019-10-15 — a quiet pre-pandemic, pre-meme-stock Tuesday, a
-# representative "boring" session for a credible baseline.
+# Default: the October 30, 2019 session in Nasdaq’s public sample archive.
 #
 # Usage:
 #   scripts/download_sample_tape.sh [--date MMDDYYYY] [--keep-gz]
@@ -23,7 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 DEST="$PROJECT_DIR/data/itch"
 
-DATE="10152019"   # 2019-10-15
+DATE="10302019"   # 2019-10-30
 KEEP_GZ=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
