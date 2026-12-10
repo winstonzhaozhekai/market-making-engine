@@ -110,8 +110,8 @@ RiskRuleResult RiskManager::eval_stale_market_data(std::chrono::system_clock::ti
     return {RiskRuleId::StaleMarketData, level, current_ms, limit, "stale_ms"};
 }
 
-RiskRuleResult RiskManager::eval_max_quote_spread(const MarketDataEvent& md) {
-    Ticks spread_ticks = md.best_ask_price - md.best_bid_price;
+RiskRuleResult RiskManager::eval_max_quote_spread(Ticks best_bid, Ticks best_ask) {
+    Ticks spread_ticks = best_ask - best_bid;
     double spread = static_cast<double>(spread_ticks) * instrument_.tick_size;
     double limit = config_.max_quote_spread;
     double ratio = spread / limit;
@@ -120,6 +120,11 @@ RiskRuleResult RiskManager::eval_max_quote_spread(const MarketDataEvent& md) {
 }
 
 RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price) {
+    return evaluate(acct, md, mark_price, md.best_bid_price, md.best_ask_price);
+}
+
+RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price,
+                                Ticks best_bid, Ticks best_ask) {
     if (state_ == RiskState::KillSwitch) {
         return state_;
     }
@@ -131,7 +136,7 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
     last_results_.push_back(eval_max_quote_rate(md.timestamp));
     last_results_.push_back(eval_max_cancel_rate(md.timestamp));
     last_results_.push_back(eval_stale_market_data(md.timestamp));
-    last_results_.push_back(eval_max_quote_spread(md));
+    last_results_.push_back(eval_max_quote_spread(best_bid, best_ask));
 
     // Aggregate: worst state across all rules
     RiskState worst = RiskState::Normal;
@@ -154,15 +159,23 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
             }
             break;
         case RiskState::Breached: {
-            // Can only recover if cooldown elapsed AND all rules Normal
-            if (worst == RiskState::Normal && breach_timestamp_set_) {
+            // Recover once cooldown elapsed AND every rule is Normal, except
+            // that position rules may sit in Warning: they only shrink by
+            // trading, which Breached forbids (deadlock otherwise).
+            const bool recoverable = std::all_of(
+                last_results_.begin(), last_results_.end(), [](const RiskRuleResult& r) {
+                    return r.level == RiskState::Normal ||
+                           (r.level == RiskState::Warning &&
+                            (r.rule_id == RiskRuleId::MaxNetPosition ||
+                             r.rule_id == RiskRuleId::MaxNotionalExposure));
+                });
+            if (recoverable && breach_timestamp_set_) {
                 auto elapsed = std::chrono::duration<double>(md.timestamp - breach_timestamp_);
                 if (elapsed.count() >= config_.cooldown_seconds) {
-                    state_ = RiskState::Normal;
+                    state_ = worst;
                 }
                 // else stays Breached (cooldown not elapsed)
             }
-            // If worst is Warning or Breached, stays Breached
             break;
         }
         case RiskState::KillSwitch:

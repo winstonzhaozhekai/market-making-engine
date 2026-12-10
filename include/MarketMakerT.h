@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -56,7 +57,10 @@ public:
           accounting_(instrument, kInitialCapital),
           risk_manager_(instrument, cfg),
           strategy_(strategy),
-          logger_(logger) {}
+          logger_(logger) {
+        ex_bids_.reserve(8);
+        ex_asks_.reserve(8);
+    }
 
     void on_market_data(const MarketDataEvent& md, MarketSimulator& simulator) {
         if (md.sequence_number != last_processed_sequence_ + 1 && last_processed_sequence_ != 0) {
@@ -75,7 +79,11 @@ public:
             }
         }
 
-        if (md.bid_levels.empty() || md.ask_levels.empty()) {
+        strip_own(md.bid_levels, Side::BUY, ex_bids_);
+        strip_own(md.ask_levels, Side::SELL, ex_asks_);
+        two_sided_ = !ex_bids_.empty() && !ex_asks_.empty();
+
+        if (!two_sided_) {
             if (has_last_event_ && !md.mm_fills.empty()) {
                 accounting_.mark_to_market(get_mark_price());
             }
@@ -83,13 +91,13 @@ public:
             return;
         }
 
-        last_bid_price_ = md.best_bid_price;
-        last_ask_price_ = md.best_ask_price;
+        last_bid_price_ = ex_bids_.front().price;
+        last_ask_price_ = ex_asks_.front().price;
         has_last_event_ = true;
         double mid_dollars = get_mark_price();
         accounting_.mark_to_market(mid_dollars);
 
-        risk_manager_.evaluate(accounting_, md, mid_dollars);
+        risk_manager_.evaluate(accounting_, md, mid_dollars, last_bid_price_, last_ask_price_);
         if (!risk_manager_.is_quoting_allowed()) {
             cancel_all_orders(simulator, md.timestamp);
             return;
@@ -143,6 +151,10 @@ public:
         if (!has_last_event_) return 0.0;
         return instrument_.to_price(last_bid_price_ + last_ask_price_) / 2.0;
     }
+    // Mid of the last event's book without our own quotes; NaN if one-sided.
+    double ex_self_mid() const {
+        return two_sided_ ? get_mark_price() : std::numeric_limits<double>::quiet_NaN();
+    }
     double get_unrealized_pnl() const { return accounting_.unrealized_pnl(); }
     double get_realized_pnl()   const { return accounting_.realized_pnl(); }
     double get_total_pnl()      const { return accounting_.net_pnl(); }
@@ -191,27 +203,51 @@ private:
                          accounting_.realized_pnl(), accounting_.unrealized_pnl());
     }
 
+    void cancel_side(Side side, MarketSimulator& simulator, std::chrono::system_clock::time_point now) {
+        auto& slot = active_orders_[side_index(side)];
+        if (!slot) return;
+        risk_manager_.record_cancel(now);
+        simulator.cancel_order(slot->order_id);
+        slot.reset();
+    }
+
     void cancel_all_orders(MarketSimulator& simulator, std::chrono::system_clock::time_point now) {
-        for (auto& slot : active_orders_) {
-            if (slot) {
-                risk_manager_.record_cancel(now);
-                simulator.cancel_order(slot->order_id);
-                slot.reset();
-            }
+        cancel_side(Side::BUY, simulator, now);
+        cancel_side(Side::SELL, simulator, now);
+    }
+
+    // Raw market data shows our own resting quotes (QueueReactive, ITCH).
+    // Pricing, risk and marking must see external liquidity only. Levels
+    // carry their front order id: a level we lead loses our size, and
+    // vanishes if we were alone there. Exact for prices at zero latency.
+    // shortcut: our size queued behind others still counts toward that
+    // level's size, and under feed latency the stale feed can disagree with
+    // our live order state; per-order market data would fix both.
+    void strip_own(const std::vector<OrderLevel>& levels, Side side,
+                   std::vector<OrderLevel>& out) const {
+        const auto& own = active_orders_[side_index(side)];
+        out.clear();
+        for (const auto& level : levels) {
+            const int size = (own && level.order_id == own->order_id)
+                ? level.size - own->leaves_qty
+                : level.size;
+            if (size <= 0) continue;
+            out.push_back(level);
+            out.back().size = size;
         }
     }
 
     void update_quotes(const MarketDataEvent& md, MarketSimulator& simulator) {
-        Ticks best_bid = md.bid_levels[0].price;
-        Ticks best_ask = md.ask_levels[0].price;
+        Ticks best_bid = ex_bids_.front().price;
+        Ticks best_ask = ex_asks_.front().price;
         double mid_dollars = instrument_.to_price(best_bid + best_ask) / 2.0;
 
         StrategySnapshot snap;
         snap.best_bid = best_bid;
         snap.best_ask = best_ask;
         snap.mid_price = mid_dollars;
-        snap.bid_levels = md.bid_levels;
-        snap.ask_levels = md.ask_levels;
+        snap.bid_levels = ex_bids_;
+        snap.ask_levels = ex_asks_;
         snap.trades = md.trades;
         snap.position = accounting_.position();
         snap.max_position = risk_manager_.config().max_net_position;
@@ -227,11 +263,34 @@ private:
         }
 
         const auto& cfg = risk_manager_.config();
-        int bid_size = std::max(cfg.min_quote_size, std::min(decision.bid_size, cfg.max_quote_size));
-        int ask_size = std::max(cfg.min_quote_size, std::min(decision.ask_size, cfg.max_quote_size));
+        const int pos = accounting_.position();
+        // A full fill must keep |position| strictly under the limit: at the
+        // limit the risk manager breaches and cancels both sides, blocking
+        // the trades that would reduce it.
+        const int bid_size = std::min({decision.bid_size, cfg.max_quote_size,
+                                       cfg.max_net_position - 1 - pos});
+        const int ask_size = std::min({decision.ask_size, cfg.max_quote_size,
+                                       cfg.max_net_position - 1 + pos});
+        // Post-only quotes never cross the external touch; reprice one tick
+        // back, as exchange post-only repricing does.
+        const Ticks bid_price = std::min(decision.bid_price, best_ask - 1);
+        const Ticks ask_price = std::max(decision.ask_price, best_bid + 1);
 
-        apply_quote(Side::BUY,  decision.bid_price, bid_size, simulator, md.timestamp);
-        apply_quote(Side::SELL, decision.ask_price, ask_size, simulator, md.timestamp);
+        // A size below the minimum pulls that side only.
+        auto quote_side = [&](Side side, Ticks price, int qty) {
+            if (qty < cfg.min_quote_size) cancel_side(side, simulator, md.timestamp);
+            else apply_quote(side, price, qty, simulator, md.timestamp);
+        };
+        // Move the side that is moving away first, so the other side cannot
+        // cross our own resting quote.
+        const auto& own_ask = active_orders_[side_index(Side::SELL)];
+        if (own_ask && bid_price >= own_ask->price) {
+            quote_side(Side::SELL, ask_price, ask_size);
+            quote_side(Side::BUY,  bid_price, bid_size);
+        } else {
+            quote_side(Side::BUY,  bid_price, bid_size);
+            quote_side(Side::SELL, ask_price, ask_size);
+        }
     }
 
     void apply_quote(Side side, Ticks price, int qty,
@@ -261,6 +320,7 @@ private:
             risk_manager_.record_quote(ts);
         } else {
             logger_->on_amend_rejected(slot->order_id);
+            cancel_side(side, simulator, ts);  // never leave the stale quote resting
         }
     }
 
@@ -271,9 +331,12 @@ private:
 
     Instrument instrument_;
     std::array<std::optional<Order>, 2> active_orders_{};
+    std::vector<OrderLevel> ex_bids_;  // last event's book without our quotes
+    std::vector<OrderLevel> ex_asks_;
     Ticks last_bid_price_ = 0;
     Ticks last_ask_price_ = 0;
     bool has_last_event_ = false;
+    bool two_sided_ = false;
     Accounting accounting_;
     RiskManager risk_manager_;
     StrategyT* strategy_;

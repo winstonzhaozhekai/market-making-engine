@@ -234,7 +234,7 @@ TEST(RiskManager, test_breached_recovery) {
     EXPECT_EQ(rm.evaluate(acct, md2, 100.05), RiskState::Normal);
 }
 
-TEST(RiskManager, test_breached_no_recovery_if_warning) {
+TEST(RiskManager, test_breached_recovers_into_warning) {
     RiskConfig cfg;
     cfg.max_net_position = 100;
     cfg.warning_threshold_pct = 0.80;
@@ -247,7 +247,52 @@ TEST(RiskManager, test_breached_no_recovery_if_warning) {
     EXPECT_EQ(rm.evaluate(acct, md1, 100.05), RiskState::Breached);
     acct.on_fill(Side::SELL, T(100.0), 15, true);
     auto md2 = make_md(100.0, 100.10, offset_ms(6000), 2);
-    EXPECT_EQ(rm.evaluate(acct, md2, 100.05), RiskState::Breached);
+    EXPECT_EQ(rm.evaluate(acct, md2, 100.05), RiskState::Warning);
+    EXPECT_TRUE(rm.is_quoting_allowed());
+}
+
+// AAPL 2019-10-30 16:30: a spread breach while inventory sat in Warning
+// halted quoting, and inventory can only leave Warning by trading.
+TEST(RiskManager, test_spread_breach_with_position_warning_does_not_deadlock) {
+    RiskConfig cfg;
+    cfg.max_net_position = 1000;
+    cfg.max_quote_spread = 0.50;
+    cfg.cooldown_seconds = 5.0;
+    cfg.max_stale_data_ms = 100000.0;
+    RiskManager rm(cfg);
+    Accounting acct(100000.0);
+    acct.on_fill(Side::SELL, T(245.0), 878, true);
+    EXPECT_EQ(rm.evaluate(acct, make_md(245.00, 245.50, base_time()), 245.25),
+              RiskState::Breached);
+    EXPECT_EQ(rm.evaluate(acct, make_md(245.00, 245.02, offset_ms(1000), 2), 245.01),
+              RiskState::Breached);  // cooldown still running
+    EXPECT_EQ(rm.evaluate(acct, make_md(245.00, 245.02, offset_ms(6000), 3), 245.01),
+              RiskState::Warning);
+    EXPECT_TRUE(rm.is_quoting_allowed());
+}
+
+// Only position rules may sit in Warning on recovery; a drawdown must fall
+// back to Normal, or quoting flaps on and off at the limit.
+TEST(RiskManager, test_drawdown_warning_still_blocks_recovery) {
+    RiskConfig cfg;
+    cfg.max_drawdown = 100.0;
+    cfg.max_net_position = 100000;
+    cfg.max_notional_exposure = 1e9;
+    cfg.cooldown_seconds = 5.0;
+    cfg.max_stale_data_ms = 100000.0;
+    RiskManager rm(cfg);
+    Accounting acct(100000.0);
+    rm.evaluate(acct, make_md(100.0, 100.10, base_time()), 100.05);
+    acct.on_fill(Side::BUY, T(100.0), 10, true);
+    acct.mark_to_market(89.0);  // drawdown 110
+    EXPECT_EQ(rm.evaluate(acct, make_md(88.95, 89.05, offset_ms(100), 2), 89.0),
+              RiskState::Breached);
+    acct.mark_to_market(91.0);  // drawdown 90: Warning
+    EXPECT_EQ(rm.evaluate(acct, make_md(90.95, 91.05, offset_ms(6000), 3), 91.0),
+              RiskState::Breached);
+    acct.mark_to_market(96.0);  // drawdown 40: Normal
+    EXPECT_EQ(rm.evaluate(acct, make_md(95.95, 96.05, offset_ms(7000), 4), 96.0),
+              RiskState::Normal);
 }
 
 // ============================================================

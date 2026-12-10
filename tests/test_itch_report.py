@@ -46,8 +46,9 @@ def main(binary):
         assert result.returncode == 0, result.stderr
         summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
         assert summary["events_processed"] == "5", summary
-        # Two accepted posts, then one size amendment after the execution.
-        assert summary["quotes_posted"] == "3", summary
+        # Two accepted posts. The execution leaves only our own bid at 99.99,
+        # which must not count as market depth, so no size amendment follows.
+        assert summary["quotes_posted"] == "2", summary
         assert summary["fills_count"] == "0", summary
         pnl = rows(result.stdout, "pnl_trace")
         assert [int(row["ts_ns"]) for row in pnl] == [
@@ -69,6 +70,12 @@ def main(binary):
         summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
         assert summary["final_inventory"] == "5" and summary["fills_count"] == "1", summary
         assert abs(float(summary["fill_rate"]) - 1 / int(summary["quotes_posted"])) < 1e-12
+        # Bought 5 at 99.99 against a pre-trade external mid of 99.995
+        # (our own 99.99 bid excluded from the book).
+        assert abs(float(summary["edge_pretrade_dollars"]) - 0.025) < 1e-9, summary
+        # The tape starts after 09:30 and ends before 16:00.
+        assert float(summary["pnl_premarket"]) == 0 and float(summary["pnl_postmarket"]) == 0, summary
+        assert float(summary["pnl_rth"]) == float(summary["final_total_pnl"]), summary
 
         for bad_end in (b"\x00", add(start - 1, 5, b"B", 999700)):
             path.write_bytes(tape + bad_end)

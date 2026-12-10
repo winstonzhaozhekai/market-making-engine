@@ -49,6 +49,10 @@ public:
     RiskManager(Instrument instrument, const RiskConfig& cfg);
 
     RiskState evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price);
+    // Judges the quote-spread rule on the given top of book instead of md's
+    // (MarketMakerT passes the book without its own quotes).
+    RiskState evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price,
+                       Ticks best_bid, Ticks best_ask);
 
     void engage_kill_switch();
     void reset_kill_switch();
@@ -92,7 +96,7 @@ private:
     RiskRuleResult eval_max_quote_rate(std::chrono::system_clock::time_point now);
     RiskRuleResult eval_max_cancel_rate(std::chrono::system_clock::time_point now);
     RiskRuleResult eval_stale_market_data(std::chrono::system_clock::time_point md_ts);
-    RiskRuleResult eval_max_quote_spread(const MarketDataEvent& md);
+    RiskRuleResult eval_max_quote_spread(Ticks best_bid, Ticks best_ask);
 };
 
 #endif // RISKMANAGER_H

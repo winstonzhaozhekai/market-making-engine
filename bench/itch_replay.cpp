@@ -29,6 +29,7 @@
 #include "include/MarketMakerT.h"
 #include "include/SimulationConfig.h"
 
+#include <cmath>
 #include <limits>
 #include <iomanip>
 #include <cstdint>
@@ -77,9 +78,14 @@ Args parse_args(int argc, char* argv[]) {
     return a;
 }
 
+// ITCH timestamps are nanoseconds since midnight ET.
+constexpr std::int64_t kRthOpenNs  = 34'200'000'000'000;  // 09:30
+constexpr std::int64_t kRthCloseNs = 57'600'000'000'000;  // 16:00
+
 void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
                  double final_pnl, int final_inventory,
-                 double tick_size, std::int64_t events_processed) {
+                 double tick_size, std::int64_t events_processed,
+                 double edge_pretrade, double pnl_at_open, double pnl_at_close) {
     out << "# section: pnl_trace\n";
     out << "ts_ns,total_pnl,mid\n";
     out << std::setprecision(15);
@@ -115,6 +121,10 @@ void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
     out << "sharpe_annualized,"     << bm.sharpe_annualized()          << '\n';
     out << "adv_sel_100ms_dollars," << bm.avg_adverse_selection(100'000'000) << '\n';
     out << "adv_sel_1s_dollars,"    << bm.avg_adverse_selection(1'000'000'000) << '\n';
+    out << "edge_pretrade_dollars," << edge_pretrade                   << '\n';
+    out << "pnl_premarket,"         << pnl_at_open                     << '\n';
+    out << "pnl_rth,"               << pnl_at_close - pnl_at_open      << '\n';
+    out << "pnl_postmarket,"        << final_pnl - pnl_at_close        << '\n';
     out << "tick_size,"             << tick_size                       << '\n';
 }
 
@@ -148,6 +158,9 @@ int main(int argc, char* argv[]) try {
     std::int64_t next_pnl_sample_ns       = 0;
     std::int64_t next_inventory_sample_ns = 0;
     std::int64_t event_clock_ns           = 0;
+    double pnl_at_open   = std::numeric_limits<double>::quiet_NaN();
+    double pnl_at_close  = std::numeric_limits<double>::quiet_NaN();
+    double edge_pretrade = 0.0;  // sum of side * (pre-trade mid - fill px) * qty
 
     int loop_count = 0;
     while (true) {
@@ -176,17 +189,21 @@ int main(int argc, char* argv[]) try {
             metrics.record_inventory(next_inventory_sample_ns, mm.get_inventory());
             next_inventory_sample_ns += kInventoryCadenceNs;
         }
-        double mid_dollars = std::numeric_limits<double>::quiet_NaN();
-        if (md.best_bid_price > 0 && md.best_ask_price > 0) {
-            const double bid = simulator.instrument_meta().to_price(md.best_bid_price);
-            const double ask = simulator.instrument_meta().to_price(md.best_ask_price);
-            mid_dollars = (bid + ask) / 2.0;
-        }
-        metrics.record_mid(event_clock_ns, mid_dollars);
+        // P&L of everything before each session boundary.
+        if (std::isnan(pnl_at_open)  && event_clock_ns >= kRthOpenNs)  pnl_at_open  = mm.get_total_pnl();
+        if (std::isnan(pnl_at_close) && event_clock_ns >= kRthCloseNs) pnl_at_close = mm.get_total_pnl();
+
+        // Score against the tape's own book: raw md also shows our quotes.
+        const double pre_trade_mid = mm.ex_self_mid();
         mm.on_market_data(md, simulator);
+        metrics.record_mid(event_clock_ns, mm.ex_self_mid());
         for (const auto& f : md.mm_fills) {
             const double px_dollars = simulator.instrument_meta().to_price(f.price);
             metrics.record_fill(event_clock_ns, f.side, px_dollars, f.fill_qty);
+            if (std::isfinite(pre_trade_mid)) {
+                const double sign = f.side == Side::BUY ? 1.0 : -1.0;
+                edge_pretrade += sign * (pre_trade_mid - px_dollars) * f.fill_qty;
+            }
         }
     }
 
@@ -194,6 +211,8 @@ int main(int argc, char* argv[]) try {
         metrics.record_pnl(event_clock_ns, mm.get_total_pnl());
         metrics.record_inventory(event_clock_ns, mm.get_inventory());
     }
+    if (std::isnan(pnl_at_open))  pnl_at_open  = mm.get_total_pnl();
+    if (std::isnan(pnl_at_close)) pnl_at_close = mm.get_total_pnl();
     metrics.record_quote_posted(mm.quotes_posted());
 
     std::cerr << "ITCH replay complete:\n"
@@ -206,11 +225,15 @@ int main(int argc, char* argv[]) try {
               << "  max_drawdown:        $" << metrics.max_drawdown()  << "\n"
               << "  sharpe_annualized:   " << metrics.sharpe_annualized() << "\n"
               << "  adv_sel_100ms:       $" << metrics.avg_adverse_selection(100'000'000) << "\n"
-              << "  adv_sel_1s:          $" << metrics.avg_adverse_selection(1'000'000'000) << "\n";
+              << "  adv_sel_1s:          $" << metrics.avg_adverse_selection(1'000'000'000) << "\n"
+              << "  edge_pretrade:       $" << edge_pretrade               << "\n"
+              << "  pnl pre/rth/post:    $" << pnl_at_open << " / $" << pnl_at_close - pnl_at_open
+              << " / $" << mm.get_total_pnl() - pnl_at_close << "\n";
 
     if (args.report_path.empty()) {
         emit_report(std::cout, metrics, mm.get_total_pnl(),
-                    mm.get_inventory(), cfg.tick_size, loop_count);
+                    mm.get_inventory(), cfg.tick_size, loop_count,
+                    edge_pretrade, pnl_at_open, pnl_at_close);
     } else {
         std::ofstream out(args.report_path);
         if (!out) {
@@ -219,7 +242,8 @@ int main(int argc, char* argv[]) try {
             return 1;
         }
         emit_report(out, metrics, mm.get_total_pnl(),
-                    mm.get_inventory(), cfg.tick_size, loop_count);
+                    mm.get_inventory(), cfg.tick_size, loop_count,
+                    edge_pretrade, pnl_at_open, pnl_at_close);
         out.close();
         if (!out) throw std::runtime_error("Failed to write " + args.report_path);
     }

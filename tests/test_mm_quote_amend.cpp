@@ -239,4 +239,95 @@ TEST(MMQuoteAmend, should_quote_false_cancels_existing) {
     EXPECT_EQ(f.engine().num_orders(Side::SELL), 0u);
 }
 
+// ============================================================
+// Execution hygiene
+// ============================================================
+
+// AAPL 2019-10-30: an inventory skew pushed the bid onto the best ask; the
+// post-only amend was rejected 195,790 times and the stale bid stayed put.
+TEST(MMQuoteAmend, crossing_bid_is_repriced_below_best_ask) {
+    Fixture f;
+    const Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+    ASSERT_EQ(f.sim->submit_order(Order(77, Side::SELL, ap, 100, at(0)), OrderType::POST_ONLY),
+              OrderStatus::ACKNOWLEDGED);
+    f.stub->next = quote(bp, ap + 1, 5, 5);
+    f.mm->on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+
+    f.stub->next = quote(ap, ap + 1, 5, 5);
+    f.mm->on_market_data(make_md(bp, ap, 2, 2'000'000), *f.sim);
+
+    EXPECT_EQ(f.engine().best_price(Side::BUY), ap - 1);
+}
+
+TEST(MMQuoteAmend, quotes_moving_up_past_own_ask_are_not_rejected) {
+    Fixture f;
+    const Ticks b = f.ins.to_ticks(100.00);
+    f.stub->next = quote(b, b + 1, 5, 5);
+    f.mm->on_market_data(make_md(b - 5, b + 10, 1, 1'000'000), *f.sim);
+
+    f.stub->next = quote(b + 2, b + 3, 5, 5);  // new bid is above our resting ask
+    f.mm->on_market_data(make_md(b - 5, b + 10, 2, 2'000'000), *f.sim);
+
+    EXPECT_EQ(f.engine().best_price(Side::BUY),  b + 2);
+    EXPECT_EQ(f.engine().best_price(Side::SELL), b + 3);
+}
+
+TEST(MMQuoteAmend, zero_size_pulls_only_that_side) {
+    Fixture f;
+    const Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+    f.stub->next = quote(bp, ap, 5, 5);
+    f.mm->on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+
+    f.stub->next = quote(bp, ap, 0, 5);
+    f.mm->on_market_data(make_md(bp, ap, 2, 2'000'000), *f.sim);
+
+    EXPECT_EQ(f.engine().num_orders(Side::BUY),  0u);
+    EXPECT_EQ(f.engine().num_orders(Side::SELL), 1u);
+}
+
+// AAPL 2019-10-30 16:30: 100-share quotes took inventory from -32 to -878
+// in one minute. A full fill must never take position to the limit.
+TEST(MMQuoteAmend, quote_size_respects_position_room) {
+    Fixture f;
+    RiskConfig risk;
+    risk.max_net_position = 10;
+    auto owned = std::make_unique<StubStrategy>();
+    StubStrategy* stub = owned.get();
+    MarketMaker mm(f.ins, risk, std::move(owned), std::make_unique<NullLogger>());
+    const Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+
+    stub->next = quote(bp, ap, 20, 20);
+    mm.on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    const auto bid_id = f.engine().order_id_at_queue_pos(Side::BUY,  0, 0);
+    const auto ask_id = f.engine().order_id_at_queue_pos(Side::SELL, 0, 0);
+    EXPECT_EQ(f.engine().leaves_qty_of(bid_id), 9);
+    EXPECT_EQ(f.engine().leaves_qty_of(ask_id), 9);
+
+    auto md = make_md(bp, ap, 2, 2'000'000);
+    ASSERT_EQ(f.sim->submit_order(Order(123, Side::SELL, bp, 9, md.timestamp), OrderType::IOC),
+              OrderStatus::FILLED);
+    md.mm_fills.push_back({bid_id, 1, Side::BUY, bp, 9, 0, md.timestamp});
+    mm.on_market_data(md, *f.sim);
+
+    EXPECT_EQ(mm.get_inventory(), 9);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);    // no room left to buy
+    EXPECT_EQ(f.engine().leaves_qty_of(ask_id), 18);    // selling only reduces
+}
+
+TEST(MMQuoteAmend, rejected_amend_cancels_stale_quote) {
+    Fixture f;
+    const Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+    f.stub->next = quote(bp, ap, 5, 5);
+    f.mm->on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+
+    // An ask the market data has not shown yet makes the bid amend cross.
+    const Ticks hidden_ask = f.ins.to_ticks(99.98);
+    ASSERT_EQ(f.sim->submit_order(Order(88, Side::SELL, hidden_ask, 100, at(0)),
+                                  OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
+    f.stub->next = quote(hidden_ask, ap, 5, 5);
+    f.mm->on_market_data(make_md(bp, ap, 2, 2'000'000), *f.sim);
+
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);
+}
+
 } // namespace

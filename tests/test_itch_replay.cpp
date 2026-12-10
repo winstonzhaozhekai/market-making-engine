@@ -579,3 +579,46 @@ TEST(ItchReplayEndToEnd, SyntheticTapeRunsToCompletionWithFiniteMetrics) {
     EXPECT_GE(metrics.max_drawdown(), 0.0);
     EXPECT_TRUE(std::isfinite(metrics.sharpe_annualized()));
 }
+
+// The MM's quotes rest in the same engine as the tape, so raw market data
+// shows them. Inside a wide spread they became the top of book and pinned
+// the mark to the MM's own stale quote (AAPL 2019-10-30: 72.6% of events).
+TEST(ItchReplayEndToEnd, MarkIgnoresOwnQuotesInsideWideSpread) {
+    TapeBuilder t;
+    std::uint64_t ts = 1'000;
+    t.stock_directory(kLocate, kSym, ts++);
+    t.add_order(kLocate, ts++, 1, 'B', 100, kSym, 999000);   // 99.90
+    t.add_order(kLocate, ts++, 2, 'S', 100, kSym, 1001000);  // 100.10
+    t.add_order(kLocate, ts++, 3, 'B', 100, kSym, 999500);   // bid -> 99.95
+    t.add_order(kLocate, ts++, 4, 'S', 100, kSym, 1000500);  // ask -> 100.05
+    t.del(kLocate, ts++, 3);                                  // bid -> 99.90
+    t.add_order(kLocate, ts++, 5, 'B', 100, kSym, 998000);
+    t.cancel(kLocate, ts++, 1, 50);
+    const auto path = t.write_to_tempfile("MarkIgnoresOwnQuotes");
+
+    MarketSimulator with_mm(make_cfg(path));
+    MarketSimulator tape_only(make_cfg(path));
+    HeuristicStrategy strategy;
+    NullLogger        logger;
+    mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+        with_mm.instrument_meta(), RiskConfig{}, &strategy, &logger);
+
+    int compared = 0;
+    for (int i = 0; i < 7; ++i) {
+        const auto md  = with_mm.generate_event();
+        const auto ref = tape_only.generate_event();
+        mm.on_market_data(md, with_mm);
+        if (ref.bid_levels.empty() || ref.ask_levels.empty()) {
+            EXPECT_TRUE(std::isnan(mm.ex_self_mid())) << "event " << i;
+            continue;
+        }
+        const double tape_mid = 0.5 * (with_mm.instrument_meta().to_price(ref.best_bid_price) +
+                                       with_mm.instrument_meta().to_price(ref.best_ask_price));
+        EXPECT_NEAR(mm.ex_self_mid(), tape_mid, 1e-9) << "event " << i;
+        EXPECT_NEAR(mm.get_mark_price(), tape_mid, 1e-9) << "event " << i;
+        ++compared;
+    }
+    EXPECT_EQ(compared, 6);
+    EXPECT_FALSE(with_mm.get_matching_engine().empty(Side::BUY)) << "MM should be resting";
+    std::filesystem::remove(path);
+}

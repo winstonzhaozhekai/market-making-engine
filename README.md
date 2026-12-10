@@ -216,7 +216,7 @@ To measure moving a resting quote between price levels, run `bench_matching` and
 
 In ITCH replay, each recorded execution debits its named historical order. Trade prints use the recorded size and time, with prices rounded to the nearest positive tick on the configured grid. A simulated quote ahead in price/time priority can fill on a standard order execution (`E`). A historical add or replace that locks or crosses a simulated quote withdraws the quote without generating a fill. In latency simulations, the maker learns about a rejected submission on the next delivered update and can quote again.
 
-The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. An empty midpoint means the book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape.
+The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. The midpoint, PnL marks and markouts use the book without the maker's own quotes; an empty midpoint means that book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape. `edge_pretrade_dollars` sums each fill against the midpoint just before the message that filled it. `pnl_premarket`, `pnl_rth` and `pnl_postmarket` split PnL at 09:30 and 16:00 ET.
 
 ## Roadmap
 
