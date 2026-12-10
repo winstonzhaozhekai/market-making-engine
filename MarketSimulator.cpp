@@ -840,6 +840,14 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
             matching_engine.rest_displayed_order(Order(kItchOrderTag | ref, side, px,
                                                        static_cast<int>(shares), ts), withdrawn);
         };
+        const double units_per_tick = instrument_.tick_size * 10'000.0;
+        // Remembers the direction of the last price change between tape prints.
+        const auto note_print = [&](double px_ticks) {
+            if (st.last_print_ticks > 0.0 && px_ticks != st.last_print_ticks) {
+                st.last_print_move = px_ticks > st.last_print_ticks ? Side::BUY : Side::SELL;
+            }
+            st.last_print_ticks = px_ticks;
+        };
         switch (type) {
         case 'A':
         case 'F': {
@@ -858,6 +866,7 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
             const int qty = static_cast<int>(m.executed_shares);
             matching_engine.replay_execution(id, qty, trade_id, ts, mm_fills);
             trades.push_back({aggressor, resting->price, qty, trade_id, ts});
+            note_print(static_cast<double>(resting->price));
             return;
         }
         case 'C': {
@@ -871,6 +880,7 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
                 const auto aggressor = resting->side == Side::BUY ? Side::SELL : Side::BUY;
                 trades.push_back({aggressor, itch_price_to_ticks(m.execution_price_x10000),
                                   qty, kTradeIdTag | m.match_number, ts});
+                note_print(m.execution_price_x10000 / units_per_tick);
             }
             return;
         }
@@ -898,8 +908,31 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
         case 'P': {
             // Hidden trade: no book change. Emit a Trade event so PnL /
             // adverse-selection tracking has the print in the tape.
+            // The side field names the resting order and Nasdaq has sent 'B'
+            // for every print since 2014, so classify by Lee-Ready: quote rule
+            // against the tape mid (our quotes never traded on the exchange),
+            // tick rule for prints at the mid.
             const auto m = mme::itch::decode_trade_non_cross(frame.payload);
-            const Side aggressor = (m.side == 'B') ? Side::BUY : Side::SELL;
+            const auto tape_best = [&](Side s) -> std::optional<Ticks> {
+                for (std::size_t d = 0; d < matching_engine.num_levels(s); ++d) {
+                    for (std::size_t i = 0; i < matching_engine.orders_at_depth(s, d); ++i) {
+                        if (matching_engine.order_id_at_queue_pos(s, d, i) & kItchOrderTag) {
+                            return matching_engine.price_at_depth(s, d);
+                        }
+                    }
+                }
+                return std::nullopt;
+            };
+            const double px = m.price_x10000 / units_per_tick;  // midpoint prints can be half a tick
+            note_print(px);
+            Side aggressor = st.last_print_move;
+            const auto bid = tape_best(Side::BUY);
+            const auto ask = tape_best(Side::SELL);
+            if (bid && ask) {
+                const double mid = static_cast<double>(*bid + *ask) / 2.0;
+                if (px > mid) aggressor = Side::BUY;
+                if (px < mid) aggressor = Side::SELL;
+            }
             const std::uint64_t trade_id =
                 kTradeIdTag | static_cast<std::uint64_t>(m.match_number);
             trades.emplace_back(Trade{

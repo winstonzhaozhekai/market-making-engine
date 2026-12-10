@@ -130,6 +130,8 @@ private:
         bool                                           filter_resolved = false;
         std::array<char, 8>                            symbol{};
         std::int64_t                                   last_timestamp_ns = 0;
+        double                                         last_print_ticks = 0.0;   // Lee-Ready tick test
+        Side                                           last_print_move = Side::BUY;
     };
     std::optional<ItchReplayState> itch_;
 

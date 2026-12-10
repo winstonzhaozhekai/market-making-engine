@@ -98,6 +98,21 @@ public:
         });
     }
 
+    // Hidden ('P') trade. The side field is always 'B' on real tapes.
+    void hidden_trade(std::uint16_t locate, std::uint64_t ts_ns,
+                      std::uint32_t shares, std::uint32_t px_x10000) {
+        itch::TradeNonCross m{};
+        m.hdr = { locate, 0, ts_ns };
+        m.side = 'B';
+        m.shares = shares;
+        std::memcpy(m.stock, kSymbol, 8);
+        m.price_x10000 = px_x10000;
+        m.match_number = ts_ns;
+        write_framed(itch::message_length('P'), [&](std::uint8_t* p) {
+            return itch::encode_trade_non_cross(p, m);
+        });
+    }
+
     std::string write_to_tempfile(const char* suffix) const {
         const auto dir = std::filesystem::temp_directory_path();
         const std::string path =
@@ -121,6 +136,7 @@ private:
         encode(tape_.data() + off + 2);
     }
 
+    static constexpr char kSymbol[] = "TEST    ";
     std::vector<std::uint8_t> tape_;
 };
 
@@ -175,6 +191,49 @@ TEST(ItchReplay, SubTickDisplayAndExecutionUseTheNearestPositiveTick) {
     ASSERT_EQ(execution.trades.size(), 1u);
     EXPECT_EQ(execution.trades.front().price, 1);
     EXPECT_EQ(sim.generate_event().best_bid_price, 60);
+}
+
+// Hidden prints carry no usable side, so the replay classifies them by
+// Lee-Ready: quote rule against the mid, tick rule for prints at the mid.
+Side hidden_print_side(MarketSimulator& sim) {
+    const auto md = sim.generate_event();
+    EXPECT_EQ(md.trades.size(), 1u);
+    return md.trades.empty() ? Side::BUY : md.trades.front().aggressor_side;
+}
+
+TEST(ItchReplay, HiddenTradeSideFollowsLeeReady) {
+    TapeBuilder t;
+    t.stock_directory(kLocate, kSym, 0);
+    t.add_order(kLocate, 1, 1, 'B', 100, kSym, 999000);   // 99.90
+    t.add_order(kLocate, 2, 2, 'S', 100, kSym, 1001000);  // 100.10, mid 100.00
+    const std::uint32_t prints[] = {1000500, 999500, 1000000, 1000000, 1000500, 1000000, 1000000};
+    for (std::uint64_t i = 0; i < std::size(prints); ++i) t.hidden_trade(kLocate, 3 + i, 10, prints[i]);
+    MarketSimulator sim(make_cfg(t.write_to_tempfile("LeeReady")));
+    sim.generate_event();
+    sim.generate_event();
+
+    EXPECT_EQ(hidden_print_side(sim), Side::BUY);   // 100.05: above mid
+    EXPECT_EQ(hidden_print_side(sim), Side::SELL);  // 99.95: below mid
+    EXPECT_EQ(hidden_print_side(sim), Side::BUY);   // 100.00 at mid, up from 99.95
+    EXPECT_EQ(hidden_print_side(sim), Side::BUY);   // 100.00 again: last move was up
+    EXPECT_EQ(hidden_print_side(sim), Side::BUY);   // 100.05: above mid
+    EXPECT_EQ(hidden_print_side(sim), Side::SELL);  // 100.00 at mid, down from 100.05
+    EXPECT_EQ(hidden_print_side(sim), Side::SELL);  // 100.00 again: last move was down
+}
+
+TEST(ItchReplay, HiddenHalfCentMidpointPrintUsesTickRule) {
+    TapeBuilder t;
+    t.stock_directory(kLocate, kSym, 0);
+    t.add_order(kLocate, 1, 1, 'B', 100, kSym, 999900);   // 99.99
+    t.add_order(kLocate, 2, 2, 'S', 100, kSym, 1000000);  // 100.00, mid 99.995
+    t.hidden_trade(kLocate, 3, 10, 1000000);              // at the ask
+    t.hidden_trade(kLocate, 4, 10, 999950);               // at the half-cent mid, a down move
+    MarketSimulator sim(make_cfg(t.write_to_tempfile("HalfCent")));
+    sim.generate_event();
+    sim.generate_event();
+
+    EXPECT_EQ(hidden_print_side(sim), Side::BUY);
+    EXPECT_EQ(hidden_print_side(sim), Side::SELL);
 }
 
 TEST(ItchReplay, BookAndExecutionShareExchangeTime) {
@@ -370,6 +429,22 @@ TEST(ItchReplayMm, PassiveAddPreservesRecordedExecutionWithOrWithoutMaker) {
         EXPECT_TRUE(execution.mm_fills.empty());
         EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 3), 5);
     }
+}
+
+TEST(ItchReplayMm, HiddenTradeSideIgnoresOwnQuotes) {
+    TapeBuilder t;
+    t.stock_directory(kLocate, kSym, 0);
+    t.add_order(kLocate, 1, 1, 'B', 100, kSym, 999000);   // 99.90
+    t.add_order(kLocate, 2, 2, 'S', 100, kSym, 1001000);  // 100.10, tape mid 100.00
+    t.hidden_trade(kLocate, 3, 10, 999700);               // 99.97: below the tape mid
+    MarketSimulator sim(make_cfg(t.write_to_tempfile("HiddenOwnQuote")));
+    sim.generate_event();
+    const auto md = sim.generate_event();
+    // Our ask at 99.95 would drag a mixed-book mid to 99.925, above the print.
+    ASSERT_EQ(sim.submit_order(make_mm_order(1, Side::SELL, 9995, 5, md.timestamp),
+                               OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
+
+    EXPECT_EQ(hidden_print_side(sim), Side::SELL);
 }
 
 TEST(ItchReplayMm, ExecutionDecrementsOnlyTheNamedHistoricalOrder) {
