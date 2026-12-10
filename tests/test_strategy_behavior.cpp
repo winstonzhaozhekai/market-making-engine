@@ -37,7 +37,7 @@ struct SnapBundle {
     }
 };
 
-SnapBundle make_snap(double mid, int position = 0, int max_pos = 1000) {
+SnapBundle make_snap(double mid, int position = 0, int max_pos = 1000, int64_t ms = 0) {
     SnapBundle b;
     b.snap.best_bid = T(mid - 0.05);
     b.snap.best_ask = T(mid + 0.05);
@@ -47,7 +47,7 @@ SnapBundle make_snap(double mid, int position = 0, int max_pos = 1000) {
     b.snap.position = position;
     b.snap.max_position = max_pos;
     b.snap.tick_size = kIns.tick_size;
-    b.snap.timestamp = base_time();
+    b.snap.timestamp = base_time() + std::chrono::milliseconds(ms);
     b.snap.sequence_number = 1;
     return b;
 }
@@ -194,25 +194,23 @@ TEST(StrategyBehavior, as_determinism) {
 }
 
 TEST(StrategyBehavior, as_reservation_shifts_down_when_long) {
-    // Default gamma is small enough that q*gamma*sigma^2*T sits below one tick
-    // for moderate positions and the snap erases the direction. Bump gamma so
-    // the reservation shift comfortably clears the tick grid.
+    // Default gamma: a 10c/s mid gives sigma ~ $0.10/sqrt(s), so 50 shares
+    // shift the reservation by ~50 * 0.1 * 0.01 * 1 s = 5 ticks.
     AvellanedaStoikovConfig cfg;
     cfg.vol_window = 5;
-    cfg.gamma = 10000.0;
     AvellanedaStoikovStrategy s_flat(cfg);
     AvellanedaStoikovStrategy s_long(cfg);
 
     for (int i = 0; i < 10; ++i) {
         double mid = 100.0 + (i % 2 == 0 ? 0.0 : 0.1);
-        auto snap_f = make_snap(mid, 0, 1000);
-        auto snap_l = make_snap(mid, 50, 1000);
+        auto snap_f = make_snap(mid, 0, 1000, i * 1000);
+        auto snap_l = make_snap(mid, 50, 1000, i * 1000);
         s_flat.compute_quotes(snap_f.view());
         s_long.compute_quotes(snap_l.view());
     }
 
-    auto snap_f = make_snap(100.0, 0, 1000);
-    auto snap_l = make_snap(100.0, 50, 1000);
+    auto snap_f = make_snap(100.0, 0, 1000, 10'000);
+    auto snap_l = make_snap(100.0, 50, 1000, 10'000);
     QuoteDecision d_flat = s_flat.compute_quotes(snap_f.view());
     QuoteDecision d_long = s_long.compute_quotes(snap_l.view());
 
@@ -222,24 +220,22 @@ TEST(StrategyBehavior, as_reservation_shifts_down_when_long) {
 }
 
 TEST(StrategyBehavior, as_reservation_shifts_up_when_short) {
-    // See note in as_reservation_shifts_down_when_long — bump gamma so the
-    // reservation shift exceeds tick granularity.
+    // See note in as_reservation_shifts_down_when_long.
     AvellanedaStoikovConfig cfg;
     cfg.vol_window = 5;
-    cfg.gamma = 10000.0;
     AvellanedaStoikovStrategy s_flat(cfg);
     AvellanedaStoikovStrategy s_short(cfg);
 
     for (int i = 0; i < 10; ++i) {
         double mid = 100.0 + (i % 2 == 0 ? 0.0 : 0.1);
-        auto snap_f = make_snap(mid, 0, 1000);
-        auto snap_s = make_snap(mid, -50, 1000);
+        auto snap_f = make_snap(mid, 0, 1000, i * 1000);
+        auto snap_s = make_snap(mid, -50, 1000, i * 1000);
         s_flat.compute_quotes(snap_f.view());
         s_short.compute_quotes(snap_s.view());
     }
 
-    auto snap_f = make_snap(100.0, 0, 1000);
-    auto snap_s = make_snap(100.0, -50, 1000);
+    auto snap_f = make_snap(100.0, 0, 1000, 10'000);
+    auto snap_s = make_snap(100.0, -50, 1000, 10'000);
     QuoteDecision d_flat = s_flat.compute_quotes(snap_f.view());
     QuoteDecision d_short = s_short.compute_quotes(snap_s.view());
 
@@ -258,23 +254,60 @@ TEST(StrategyBehavior, as_spread_widens_with_high_vol) {
     AvellanedaStoikovStrategy s_high(cfg);
 
     for (int i = 0; i < 10; ++i) {
-        auto snap = make_snap(100.0, 0, 1000);
+        auto snap = make_snap(100.0, 0, 1000, i * 1000);
         s_low.compute_quotes(snap.view());
     }
 
     for (int i = 0; i < 10; ++i) {
         double mid = 100.0 + (i % 2 == 0 ? -2.0 : 2.0);
-        auto snap = make_snap(mid, 0, 1000);
+        auto snap = make_snap(mid, 0, 1000, i * 1000);
         s_high.compute_quotes(snap.view());
     }
 
-    auto snap = make_snap(100.0, 0, 1000);
+    auto snap = make_snap(100.0, 0, 1000, 10'000);
     QuoteDecision d_low = s_low.compute_quotes(snap.view());
     QuoteDecision d_high = s_high.compute_quotes(snap.view());
 
     double spread_low = D(d_low.ask_price - d_low.bid_price);
     double spread_high = D(d_high.ask_price - d_high.bid_price);
     EXPECT_GT(spread_high, spread_low);
+}
+
+TEST(StrategyBehavior, as_sigma_is_dollars_per_sqrt_second_at_any_event_rate) {
+    // Mid alternates 100.00 / 100.10 each second: a $0.10 move per second.
+    // One event per second and ten events per second must give the same sigma.
+    AvellanedaStoikovConfig cfg;
+    cfg.vol_window = 20;
+    AvellanedaStoikovStrategy sparse(cfg);
+    AvellanedaStoikovStrategy dense(cfg);
+
+    for (int s = 0; s < 30; ++s) {
+        const double mid = (s % 2 == 0) ? 100.0 : 100.1;
+        sparse.compute_quotes(make_snap(mid, 0, 1000, s * 1000).view());
+        for (int k = 0; k < 10; ++k) {
+            dense.compute_quotes(make_snap(mid, 0, 1000, s * 1000 + k * 100).view());
+        }
+    }
+
+    EXPECT_NEAR(sparse.last_sigma(), 0.10, 0.01);
+    EXPECT_NEAR(dense.last_sigma(), sparse.last_sigma(), 1e-12);
+}
+
+TEST(StrategyBehavior, as_quiet_seconds_count_as_zero_moves) {
+    // A 10 s gap with no events: the mid did not move for those seconds,
+    // so sigma must drop versus the same moves arriving back to back.
+    AvellanedaStoikovConfig cfg;
+    cfg.vol_window = 20;
+    AvellanedaStoikovStrategy busy(cfg);
+    AvellanedaStoikovStrategy gappy(cfg);
+
+    for (int s = 0; s < 21; ++s) {
+        const double mid = (s % 2 == 0) ? 100.0 : 100.1;
+        busy.compute_quotes(make_snap(mid, 0, 1000, s * 1000).view());
+        gappy.compute_quotes(make_snap(mid, 0, 1000, (s < 10 ? s : s + 10) * 1000).view());
+    }
+    EXPECT_LT(gappy.last_sigma(), busy.last_sigma() * 0.9);
+    EXPECT_GT(gappy.last_sigma(), 0.0);
 }
 
 TEST(StrategyBehavior, as_spread_tightens_with_low_vol) {

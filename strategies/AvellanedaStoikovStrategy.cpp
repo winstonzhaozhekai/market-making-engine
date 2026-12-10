@@ -10,12 +10,21 @@ AvellanedaStoikovStrategy::AvellanedaStoikovStrategy(const AvellanedaStoikovConf
       ofi_estimator_(cfg.ofi_window) {}
 
 QuoteDecision AvellanedaStoikovStrategy::compute_quotes(const StrategySnapshot& snap) {
-    // Feed estimators (mid_price arrives as dollars, which is what the
-    // estimators expect for return computations).
-    vol_estimator_.on_mid(snap.mid_price);
+    // Sample the close of every elapsed second of market time, so returns are
+    // per second whatever the event rate. Seconds with no events repeat the
+    // close (a zero move); past window+1 repeats the window is all zeros anyway.
+    const std::int64_t sec = std::chrono::duration_cast<std::chrono::seconds>(
+        snap.timestamp.time_since_epoch()).count();
+    if (last_mid_ > 0.0 && sec > vol_second_) {
+        const std::int64_t closes = std::min<std::int64_t>(
+            sec - vol_second_, static_cast<std::int64_t>(config_.vol_window) + 1);
+        for (std::int64_t i = 0; i < closes; ++i) vol_estimator_.on_mid(last_mid_);
+    }
+    vol_second_ = std::max(vol_second_, sec);
+    last_mid_ = snap.mid_price;
     ofi_estimator_.on_trades(snap.trades);
 
-    double sigma = vol_estimator_.sigma();
+    double sigma = vol_estimator_.sigma() * snap.mid_price;  // relative -> $/sqrt(s)
     double ofi = ofi_estimator_.normalized_ofi();
     double q = static_cast<double>(snap.position);
     double q_max = static_cast<double>(snap.max_position);
