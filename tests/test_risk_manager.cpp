@@ -175,6 +175,15 @@ TEST(RiskManager, test_max_quote_spread_breached) {
     EXPECT_EQ(rm.evaluate(acct, md, 100.10), RiskState::Breached);
 }
 
+TEST(RiskManager, test_locked_and_crossed_books_breach_spread_rule) {
+    RiskConfig cfg;
+    RiskManager rm(cfg);
+    Accounting acct(100000.0);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.0, base_time()), 100.0), RiskState::Breached);
+    RiskManager rm2(cfg);
+    EXPECT_EQ(rm2.evaluate(acct, make_md(100.05, 100.0, base_time()), 100.0), RiskState::Breached);
+}
+
 // ============================================================
 // State machine tests (5)
 // ============================================================
@@ -342,6 +351,40 @@ TEST(RiskManager, test_kill_switch_reset_unsafe) {
     rm.reset_kill_switch();
     EXPECT_EQ(rm.current_state(), RiskState::Breached);
     EXPECT_FALSE(rm.is_quoting_allowed());
+}
+
+TEST(RiskManager, test_kill_switch_reset_from_warning_recovers_after_cooldown) {
+    RiskConfig cfg;
+    cfg.max_quote_spread = 0.50;
+    cfg.warning_threshold_pct = 0.80;
+    cfg.cooldown_seconds = 5.0;
+    cfg.max_stale_data_ms = 100000.0;
+    RiskManager rm(cfg);
+    Accounting acct(100000.0);
+
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.45, base_time()), 100.225), RiskState::Warning);
+    rm.engage_kill_switch();
+    rm.reset_kill_switch();
+    EXPECT_EQ(rm.current_state(), RiskState::Breached);
+
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.05, offset_ms(1000), 2), 100.025),
+              RiskState::Breached);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.05, offset_ms(60000), 3), 100.025),
+              RiskState::Normal);
+}
+
+TEST(RiskManager, test_ongoing_breach_refreshes_cooldown) {
+    RiskConfig cfg;
+    cfg.max_quote_spread = 0.50;
+    cfg.cooldown_seconds = 5.0;
+    cfg.max_stale_data_ms = 100000.0;
+    RiskManager rm(cfg);
+    Accounting acct(100000.0);
+
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 101.0, base_time(), 1), 100.5), RiskState::Breached);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 101.0, offset_ms(10000), 2), 100.5), RiskState::Breached);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.05, offset_ms(10001), 3), 100.025), RiskState::Breached);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.05, offset_ms(15000), 4), 100.025), RiskState::Normal);
 }
 
 // ============================================================

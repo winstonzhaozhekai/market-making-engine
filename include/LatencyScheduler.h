@@ -137,8 +137,15 @@ public:
             case LatencyDistribution::LogNormal: {
                 // Convert (mean, stddev) in real space → (mu, sigma) in log
                 // space:  log_var = ln(1 + v/m²); log_mu = ln(m) − log_var/2.
+                // Zero stddev degenerates to a constant delay at mean_ns
+                // (std::lognormal_distribution requires shape s > 0).
                 assert(cfg.mean_ns > 0);
                 assert(cfg.stddev_ns >= 0);
+                if (cfg.stddev_ns == 0) {
+                    sigma_ = 0.0;
+                    mu_    = 0.0;
+                    break;
+                }
                 const double m = static_cast<double>(cfg.mean_ns);
                 const double v = static_cast<double>(cfg.stddev_ns)
                                * static_cast<double>(cfg.stddev_ns);
@@ -155,6 +162,11 @@ public:
     }
 
     std::int64_t sample(std::mt19937_64& rng) const {
+        auto clamp_ns = [](double x) -> std::int64_t {
+            if (!std::isfinite(x) || x <= 0.0) return 0;
+            constexpr double kMax = static_cast<double>(INT64_MAX / 2);
+            return x >= kMax ? (INT64_MAX / 2) : static_cast<std::int64_t>(x);
+        };
         switch (kind_) {
             case LatencyDistribution::Zero:
                 return 0;
@@ -162,13 +174,12 @@ public:
                 return mean_ns_;
             case LatencyDistribution::Exponential: {
                 std::exponential_distribution<double> dist(rate_);
-                const double x = dist(rng);
-                return x <= 0.0 ? 0 : static_cast<std::int64_t>(x);
+                return clamp_ns(dist(rng));
             }
             case LatencyDistribution::LogNormal: {
+                if (sigma_ == 0.0) return mean_ns_;
                 std::lognormal_distribution<double> dist(mu_, sigma_);
-                const double x = dist(rng);
-                return x <= 0.0 ? 0 : static_cast<std::int64_t>(x);
+                return clamp_ns(dist(rng));
             }
         }
         return 0;

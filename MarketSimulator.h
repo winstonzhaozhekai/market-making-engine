@@ -30,6 +30,7 @@ public:
     bool cancel_order(uint64_t order_id);
     bool amend_order(uint64_t order_id, Ticks new_price, int new_qty,
                      std::chrono::system_clock::time_point ts);
+    void bind_strategy(const char* strategy_name);
     const MatchingEngine& get_matching_engine() const { return matching_engine; }
     const Instrument& instrument_meta() const { return instrument_; }
 
@@ -51,6 +52,8 @@ private:
     std::unique_ptr<SpscMdLogger> event_logger_;
     std::vector<MarketDataEvent> replay_events;
     std::size_t replay_index;
+    std::string recorded_strategy_;
+    bool maker_bound_ = false;
 
     std::vector<Trade> trades_buf_;
     std::vector<FillEvent> mm_fills_buf_;
@@ -59,27 +62,30 @@ private:
     // Engaged only when !config.all_latencies_zero(); nullopt otherwise so
     // the M6/M7 byte-equality fast path is preserved exactly.
     struct PendingOrder {
-        Order        order;
-        OrderType    type;
-        std::int64_t land_time_ns;
+        Order     order;
+        OrderType type;
+        bool      active = false;
     };
     struct PendingFeedEvent {
         MarketDataEvent md;
         std::int64_t    deliver_time_ns;
     };
-    struct PendingFill {
-        FillEvent    fill;
-        std::int64_t visible_time_ns;
-    };
     struct LatencyState {
-        mme::StageSampler feed;
-        mme::StageSampler ack;
-        mme::StageSampler matching;
-        std::mt19937_64   rng;
-        std::int64_t      sim_clock_ns = 0;
-        std::deque<PendingOrder>     ack_queue;
-        std::deque<PendingFeedEvent> feed_queue;
-        std::deque<PendingFill>      match_queue;
+        mme::StageSampler            feed;
+        mme::StageSampler            ack;
+        mme::StageSampler            matching;
+        std::mt19937_64              rng;
+        std::int64_t                 sim_clock_ns = 0;
+        std::int64_t                 last_feed_deliver_ns = 0;
+        std::int64_t                 last_fill_visible_ns = 0;
+        mme::LatencyScheduler        scheduler{};
+        std::vector<PendingOrder>    order_slots{};
+        std::vector<std::uint64_t>   free_order_slots{};
+        std::vector<FillEvent>       fill_slots{};
+        std::vector<std::uint64_t>   free_fill_slots{};
+        std::deque<PendingFeedEvent> feed_queue{};
+        std::vector<FillEvent>       ready_fills{};
+        std::vector<uint64_t>        ready_rejects{};
     };
     std::optional<LatencyState> latency_;
 
@@ -140,7 +146,7 @@ private:
     // (enqueued in feed_queue; mm_fills stripped + deferred via match_queue).
     MarketDataEvent produce_raw_md_event();
     MarketDataEvent generate_event_with_latency();
-    void drain_ack_queue(std::vector<uint64_t>& rejected);
+    void drain_latency_scheduler();
 
     void initialize_order_book();
     void update_order_book();

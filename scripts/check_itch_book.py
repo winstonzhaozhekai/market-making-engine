@@ -133,6 +133,7 @@ def events(tape, symbol, book, stats):
                 book.delete(ref)
             else:
                 an["delete unknown ref"] += 1
+                continue
         elif kind == b"U":
             old, new, shares, price = REPLACE.unpack_from(body, 11)
             if old not in orders:

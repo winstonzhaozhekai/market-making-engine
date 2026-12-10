@@ -35,9 +35,7 @@ public:
 
         double fee = notional * (fees_.fee_bps / 10000.0);
         if (is_maker) {
-            double rebate = fees_.maker_rebate_per_share * qty;
-            total_rebates_ += rebate;
-            fee -= rebate;
+            total_rebates_ += fees_.maker_rebate_per_share * qty;
         } else {
             fee += fees_.taker_fee_per_share * qty;
         }

@@ -51,10 +51,27 @@ public:
         if (!in_.read(reinterpret_cast<char*>(&type_byte), sizeof(type_byte))) {
             throw std::runtime_error("MdLogReader: truncated record type");
         }
-        // Only MD_EVENT is expected in an MD log; skip foreign records
-        // defensively rather than mixing them in.
-        if (static_cast<mme_log::RecordType>(type_byte) !=
-            mme_log::RecordType::MD_EVENT) {
+        // Only MD_EVENT is expected in the event stream; capture RUN_META if
+        // present and skip any other foreign record types defensively.
+        const auto rec_type = static_cast<mme_log::RecordType>(type_byte);
+        if (rec_type == mme_log::RecordType::RUN_META) {
+            scratch_.resize(payload_len);
+            if (payload_len > 0 && !in_.read(scratch_.data(), payload_len)) {
+                throw std::runtime_error("MdLogReader: truncated RUN_META payload");
+            }
+            const char* p = scratch_.data();
+            if (payload_len < sizeof(uint16_t)) {
+                throw std::runtime_error("MdLogReader: malformed RUN_META payload");
+            }
+            const uint16_t n = mme_log::take<uint16_t>(p);
+            if (sizeof(uint16_t) + n > payload_len) {
+                throw std::runtime_error("MdLogReader: malformed RUN_META string");
+            }
+            recorded_strategy_.assign(p, p + n);
+            recorded_with_latency_ = sizeof(uint16_t) + n < payload_len && p[n] != 0;
+            return next();
+        }
+        if (rec_type != mme_log::RecordType::MD_EVENT) {
             in_.seekg(payload_len, std::ios::cur);
             return next();
         }
@@ -65,6 +82,9 @@ public:
         }
         return decode(scratch_.data(), payload_len);
     }
+
+    const std::string& recorded_strategy() const { return recorded_strategy_; }
+    bool recorded_with_latency() const { return recorded_with_latency_; }
 
 private:
     static std::chrono::system_clock::time_point ts_from_ns(int64_t ns) {
@@ -161,6 +181,8 @@ private:
 
     std::ifstream in_;
     std::vector<char> scratch_;
+    std::string recorded_strategy_;
+    bool recorded_with_latency_ = false;
 };
 
 #endif  // MD_LOG_READER_H

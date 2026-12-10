@@ -34,7 +34,6 @@ add_library(mme_core STATIC
     MarketSimulator.cpp
     MarketMaker.cpp
     MatchingEngine.cpp
-    PerformanceModule.cpp
     RiskManager.cpp
     strategies/AvellanedaStoikovStrategy.cpp
 )

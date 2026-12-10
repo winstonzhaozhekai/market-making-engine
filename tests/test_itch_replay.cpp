@@ -312,6 +312,17 @@ TEST(ItchReplay, DeleteRemovesOrder) {
     EXPECT_TRUE(sim.get_matching_engine().empty(Side::SELL));
 }
 
+TEST(ItchReplay, DeleteUnknownOrderSkipsPhantomEvent) {
+    TapeBuilder t;
+    t.stock_directory(kLocate, kSym, 100ULL);
+    t.del(kLocate, 200ULL, 999);
+    const auto path = t.write_to_tempfile("DeleteUnknown");
+
+    MarketSimulator sim(make_cfg(path));
+    EXPECT_THROW(sim.generate_event(), std::out_of_range);
+    std::filesystem::remove(path);
+}
+
 TEST(ItchReplay, ReplaceCancelsOrigAddsNewAtNewPriceAndSize) {
     TapeBuilder t;
     t.stock_directory(kLocate, kSym, 100ULL);

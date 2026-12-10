@@ -28,6 +28,7 @@
 #include "include/Logger.h"
 #include "include/MarketMakerT.h"
 #include "include/SimulationConfig.h"
+#include "strategies/AvellanedaStoikovStrategy.h"
 
 #include <cmath>
 #include <limits>
@@ -45,15 +46,17 @@ namespace {
 struct Args {
     std::string   tape_path;
     std::string   symbol;
+    std::string   strategy    = "heuristic";
     std::string   report_path;          // empty → stdout
-    int           max_events = 0;       // 0 = run until tape exhausted
-    std::uint32_t seed       = 42;
+    int           max_events  = 0;      // 0 = run until tape exhausted
+    std::uint32_t seed        = 42;
 };
 
 [[noreturn]] void usage(const char* prog) {
     std::cerr
         << "Usage: " << prog
         << " --tape <path> --symbol <8-char> "
+        << "[--strategy heuristic|avellaneda-stoikov] "
         << "[--max-events N] [--report-path out.csv] [--seed 42]\n";
     std::exit(2);
 }
@@ -68,6 +71,12 @@ Args parse_args(int argc, char* argv[]) {
         };
         if      (arg == "--tape")        a.tape_path   = take();
         else if (arg == "--symbol")      a.symbol      = take();
+        else if (arg == "--strategy") {
+            a.strategy = take();
+            if (a.strategy != "heuristic" && a.strategy != "avellaneda-stoikov") {
+                usage(argv[0]);
+            }
+        }
         else if (arg == "--report-path") a.report_path = take();
         else if (arg == "--max-events")  a.max_events  = std::stoi(take());
         else if (arg == "--seed")        a.seed        =
@@ -83,6 +92,7 @@ constexpr std::int64_t kRthOpenNs  = 34'200'000'000'000;  // 09:30
 constexpr std::int64_t kRthCloseNs = 57'600'000'000'000;  // 16:00
 
 void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
+                 const char* strategy_name,
                  double final_pnl, int final_inventory,
                  double tick_size, std::int64_t events_processed,
                  double edge_pretrade, double pnl_at_open, double pnl_at_close) {
@@ -111,6 +121,7 @@ void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
 
     out << "# section: summary\n";
     out << "metric,value\n";
+    out << "strategy,"              << strategy_name                   << '\n';
     out << "events_processed,"      << events_processed                << '\n';
     out << "final_total_pnl,"       << final_pnl                       << '\n';
     out << "final_inventory,"       << final_inventory                 << '\n';
@@ -128,11 +139,8 @@ void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
     out << "tick_size,"             << tick_size                       << '\n';
 }
 
-}  // namespace
-
-int main(int argc, char* argv[]) try {
-    const Args args = parse_args(argc, argv);
-
+template <class StrategyT>
+int run_replay(const Args& args, StrategyT& strategy) {
     SimulationConfig cfg;
     cfg.instrument    = args.symbol;
     cfg.tick_size     = 0.01;
@@ -144,10 +152,9 @@ int main(int argc, char* argv[]) try {
 
     MarketSimulator simulator(cfg);
 
-    HeuristicStrategy strategy;
-    NullLogger        logger;
-    RiskConfig        risk_cfg;
-    mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+    NullLogger logger;
+    RiskConfig risk_cfg;
+    mme::MarketMakerT<StrategyT, NullLogger> mm(
         simulator.instrument_meta(), risk_cfg, &strategy, &logger);
 
     mme::BacktestMetrics metrics;
@@ -216,6 +223,7 @@ int main(int argc, char* argv[]) try {
     metrics.record_quote_posted(mm.quotes_posted());
 
     std::cerr << "ITCH replay complete:\n"
+              << "  strategy:            " << strategy.name()          << "\n"
               << "  events_processed:    " << loop_count               << "\n"
               << "  fills_count:         " << metrics.fills_count()    << "\n"
               << "  quotes_posted:       " << metrics.quotes_posted()  << "\n"
@@ -231,7 +239,7 @@ int main(int argc, char* argv[]) try {
               << " / $" << mm.get_total_pnl() - pnl_at_close << "\n";
 
     if (args.report_path.empty()) {
-        emit_report(std::cout, metrics, mm.get_total_pnl(),
+        emit_report(std::cout, metrics, strategy.name(), mm.get_total_pnl(),
                     mm.get_inventory(), cfg.tick_size, loop_count,
                     edge_pretrade, pnl_at_open, pnl_at_close);
     } else {
@@ -241,13 +249,25 @@ int main(int argc, char* argv[]) try {
                       << args.report_path << "\n";
             return 1;
         }
-        emit_report(out, metrics, mm.get_total_pnl(),
+        emit_report(out, metrics, strategy.name(), mm.get_total_pnl(),
                     mm.get_inventory(), cfg.tick_size, loop_count,
                     edge_pretrade, pnl_at_open, pnl_at_close);
         out.close();
         if (!out) throw std::runtime_error("Failed to write " + args.report_path);
     }
     return 0;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) try {
+    const Args args = parse_args(argc, argv);
+    if (args.strategy == "avellaneda-stoikov") {
+        AvellanedaStoikovStrategy strategy;
+        return run_replay(args, strategy);
+    }
+    HeuristicStrategy strategy;
+    return run_replay(args, strategy);
 }
 catch (const std::exception& e) {
     std::cerr << "ERROR: " << e.what() << "\n";

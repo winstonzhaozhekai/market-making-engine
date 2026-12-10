@@ -63,7 +63,9 @@ public:
     }
 
     void on_market_data(const MarketDataEvent& md, MarketSimulator& simulator) {
-        if (md.sequence_number != last_processed_sequence_ + 1 && last_processed_sequence_ != 0) {
+        if (last_processed_sequence_ == 0) {
+            simulator.bind_strategy(strategy_->name());
+        } else if (md.sequence_number != last_processed_sequence_ + 1) {
             logger_->on_sequence_gap(md.sequence_number - last_processed_sequence_ - 1);
         }
         last_processed_sequence_ = md.sequence_number;
@@ -84,8 +86,13 @@ public:
         two_sided_ = !ex_bids_.empty() && !ex_asks_.empty();
 
         if (!two_sided_) {
-            if (has_last_event_ && !md.mm_fills.empty()) {
-                accounting_.mark_to_market(get_mark_price());
+            cancel_all_orders(simulator, md.timestamp);
+            if (has_last_event_) {
+                const double mark = get_mark_price();
+                if (!md.mm_fills.empty()) {
+                    accounting_.mark_to_market(mark);
+                }
+                risk_manager_.evaluate(accounting_, md, mark, 0, 0, /*include_spread=*/false);
             }
             logger_->on_empty_book();
             return;
@@ -96,6 +103,15 @@ public:
         has_last_event_ = true;
         double mid_dollars = get_mark_price();
         accounting_.mark_to_market(mid_dollars);
+
+        if (last_bid_price_ >= last_ask_price_) {
+            // Pull quotes during a transient locked/crossed external book
+            // without triggering a 5 s spread-breach cooldown.
+            cancel_all_orders(simulator, md.timestamp);
+            risk_manager_.evaluate(accounting_, md, mid_dollars,
+                                   last_bid_price_, last_ask_price_, /*include_spread=*/false);
+            return;
+        }
 
         risk_manager_.evaluate(accounting_, md, mid_dollars, last_bid_price_, last_ask_price_);
         if (!risk_manager_.is_quoting_allowed()) {
@@ -264,17 +280,32 @@ private:
 
         const auto& cfg = risk_manager_.config();
         const int pos = accounting_.position();
-        // A full fill must keep |position| strictly under the limit: at the
-        // limit the risk manager breaches and cancels both sides, blocking
-        // the trades that would reduce it.
+        // A full fill must keep |position| and notional exposure strictly under
+        // their limits: at the limit the risk manager breaches and cancels both
+        // sides, blocking the trades that would reduce inventory.
+        int max_abs_pos = cfg.max_net_position - 1;
+        if (mid_dollars > 0.0 && cfg.max_notional_exposure > 0.0) {
+            const double notional_cap = std::ceil(cfg.max_notional_exposure / mid_dollars) - 1.0;
+            if (notional_cap < static_cast<double>(max_abs_pos)) {
+                max_abs_pos = std::max(0, static_cast<int>(notional_cap));
+            }
+            while (max_abs_pos > 0 &&
+                   static_cast<double>(max_abs_pos) * mid_dollars >= cfg.max_notional_exposure) {
+                --max_abs_pos;
+            }
+        }
         const int bid_size = std::min({decision.bid_size, cfg.max_quote_size,
-                                       cfg.max_net_position - 1 - pos});
+                                       max_abs_pos - pos});
         const int ask_size = std::min({decision.ask_size, cfg.max_quote_size,
-                                       cfg.max_net_position - 1 + pos});
+                                       max_abs_pos + pos});
         // Post-only quotes never cross the external touch; reprice one tick
-        // back, as exchange post-only repricing does.
-        const Ticks bid_price = std::min(decision.bid_price, best_ask - 1);
-        const Ticks ask_price = std::max(decision.ask_price, best_bid + 1);
+        // back, as exchange post-only repricing does, and keep bid < ask.
+        Ticks bid_price = std::min(decision.bid_price, best_ask - 1);
+        Ticks ask_price = std::max(decision.ask_price, best_bid + 1);
+        if (bid_price >= ask_price) {
+            bid_price = std::max<Ticks>(1, std::min((bid_price + ask_price) / 2, best_ask - 1));
+            ask_price = std::max(bid_price + 1, best_bid + 1);
+        }
 
         // A size below the minimum pulls that side only.
         auto quote_side = [&](Side side, Ticks price, int qty) {
@@ -309,7 +340,9 @@ private:
             return;
         }
 
-        if (slot->price == price && slot->leaves_qty == qty) {
+        // Skip same-price size-ups: they cost queue priority and, sent on
+        // every depth change, breach the quote-rate limit. Size cuts still go.
+        if (slot->price == price && qty >= slot->leaves_qty) {
             return;
         }
 

@@ -114,17 +114,20 @@ RiskRuleResult RiskManager::eval_max_quote_spread(Ticks best_bid, Ticks best_ask
     Ticks spread_ticks = best_ask - best_bid;
     double spread = static_cast<double>(spread_ticks) * instrument_.tick_size;
     double limit = config_.max_quote_spread;
+    if (best_bid <= 0 || best_ask <= 0 || spread_ticks <= 0) {
+        return {RiskRuleId::MaxQuoteSpread, RiskState::Breached, spread, limit, "spread"};
+    }
     double ratio = spread / limit;
     RiskState level = classify(ratio);
     return {RiskRuleId::MaxQuoteSpread, level, spread, limit, "spread"};
 }
 
 RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price) {
-    return evaluate(acct, md, mark_price, md.best_bid_price, md.best_ask_price);
+    return evaluate(acct, md, mark_price, md.best_bid_price, md.best_ask_price, true);
 }
 
 RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price,
-                                Ticks best_bid, Ticks best_ask) {
+                                Ticks best_bid, Ticks best_ask, bool include_spread) {
     if (state_ == RiskState::KillSwitch) {
         return state_;
     }
@@ -136,7 +139,9 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
     last_results_.push_back(eval_max_quote_rate(md.timestamp));
     last_results_.push_back(eval_max_cancel_rate(md.timestamp));
     last_results_.push_back(eval_stale_market_data(md.timestamp));
-    last_results_.push_back(eval_max_quote_spread(best_bid, best_ask));
+    if (include_spread) {
+        last_results_.push_back(eval_max_quote_spread(best_bid, best_ask));
+    }
 
     // Aggregate: worst state across all rules
     RiskState worst = RiskState::Normal;
@@ -159,6 +164,10 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
             }
             break;
         case RiskState::Breached: {
+            if (worst == RiskState::Breached || !breach_timestamp_set_) {
+                breach_timestamp_ = md.timestamp;
+                breach_timestamp_set_ = true;
+            }
             // Recover once cooldown elapsed AND every rule is Normal, except
             // that position rules may sit in Warning: they only shrink by
             // trading, which Breached forbids (deadlock otherwise).
@@ -205,7 +214,8 @@ void RiskManager::reset_kill_switch() {
         state_ = RiskState::Normal;
     } else {
         state_ = RiskState::Breached;
-        // Don't set breach_timestamp here — will be set on next evaluate()
+        breach_timestamp_ = last_md_timestamp_;
+        breach_timestamp_set_ = last_md_timestamp_set_;
     }
 }
 

@@ -39,6 +39,7 @@ cmake --preset release && cmake --build --preset release
 - Strategy interface with:
   - `heuristic` strategy
   - `avellaneda-stoikov` strategy with rolling volatility + OFI estimators, inventory-aware reservation price, dynamic spread, optional toxic-flow pullback
+  - Note: on the synthetic Queue-Reactive market, `avellaneda-stoikov` does not trade with its default 5 bp spread floor. The reference price is fixed, so its quotes 1–2 ticks behind the touch are never reached and its once-per-second volatility estimate stays at zero. Evaluate it on a real tape (`bench/itch_replay --strategy avellaneda-stoikov`).
 - Performance tooling:
   - benchmark binary (`bench/bench_engine`)
   - latency percentiles (`p50`, `p90`, `p99`, `p99.9`)
@@ -120,6 +121,8 @@ Event log + replay:
 ./build/release/market_maker_simulator --seed 7 --iterations 1000 --event-log /tmp/mm.log --quiet
 ./build/release/market_maker_simulator --mode replay --replay /tmp/mm.log --iterations 1000 --quiet
 ```
+
+Replay plays back the recorded run and must use the strategy that recorded it. It assumes zero latency: logs recorded with any non-zero latency, and latency flags passed in replay mode, are refused.
 
 Sweep feed latency (lognormal, 50 µs mean, 25 µs stddev) to see fill-rate degrade:
 

@@ -1,6 +1,7 @@
 #include "include/WsSession.h"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <iomanip>
 #include <limits>
@@ -11,7 +12,6 @@
 #include "MarketDataEvent.h"
 #include "MarketMaker.h"
 #include "MarketSimulator.h"
-#include "PerformanceModule.h"
 #include "include/HeuristicStrategy.h"
 #include "include/SimulationConfig.h"
 #include "strategies/AvellanedaStoikovStrategy.h"
@@ -121,13 +121,18 @@ CommandAction apply_command(SessionProtocolState& state, ClientCommand command) 
     return CommandAction::Noop;
 }
 
-bool enqueue_outbound(OutboundQueueState& state, std::string message) {
+bool enqueue_outbound(OutboundQueueState& state, std::string message, bool must_deliver) {
     if (state.queue.size() >= state.max_queue_size) {
-        // Slow client / async_write stall: drop the new message rather than
-        // grow the queue without bound. Drop-newest preserves the early
-        // history for the client and allows the writer to make progress.
-        ++state.dropped_count;
-        return false;
+        if (!must_deliver) {
+            ++state.dropped_count;
+            return false;
+        }
+        const std::size_t min_keep = state.write_in_progress ? 1u : 0u;
+        if (state.queue.size() > min_keep &&
+            state.queue.back().find("\"is_final\":false") != std::string::npos) {
+            state.queue.pop_back();
+            ++state.dropped_count;
+        }
     }
     state.queue.push_back(std::move(message));
     if (state.write_in_progress) {
@@ -162,6 +167,7 @@ WsSession::WsSession(tcp::socket&& socket, WsSessionConfig config, CloseCallback
       next_strategy_name_(config.strategy_name.empty() ? "heuristic" : config.strategy_name) {
     next_simulation_config_.iterations = config_.simulation_iterations;
     next_simulation_config_.seed = config_.simulation_seed;
+    next_simulation_config_.lob_seed = config_.simulation_seed;
     next_simulation_config_.quiet = true;
 }
 
@@ -206,7 +212,7 @@ void WsSession::on_accept(boost::beast::error_code ec) {
     });
 
     last_activity_ = std::chrono::steady_clock::now();
-    enqueue_outbound_message(make_status_json("connected", "session_ready"));
+    enqueue_outbound_message(make_status_json("connected", "session_ready"), true);
     start_heartbeat();
     start_inactivity_check();
     do_read();
@@ -244,8 +250,16 @@ void WsSession::handle_command(const std::string& message) {
 
     const wsproto::ClientCommand command = wsproto::parse_command(command_text);
     if (command == wsproto::ClientCommand::Unknown) {
-        enqueue_outbound_message(make_error_json("unknown_command"));
+        enqueue_outbound_message(make_error_json("unknown_command"), true);
         return;
+    }
+
+    if (command == wsproto::ClientCommand::RunSimulation) {
+        if (const std::string err = validate_simulation_config(next_simulation_config_);
+            !err.empty()) {
+            enqueue_outbound_message(make_error_json("invalid_simulation_config:" + err), true);
+            return;
+        }
     }
 
     wsproto::SessionProtocolState state;
@@ -256,28 +270,28 @@ void WsSession::handle_command(const std::string& message) {
     allow_overlapping_ = state.allow_overlap;
 
     if (command == wsproto::ClientCommand::EnableOverlap) {
-        enqueue_outbound_message(make_status_json("ok", "overlap_enabled"));
+        enqueue_outbound_message(make_status_json("ok", "overlap_enabled"), true);
         return;
     }
     if (command == wsproto::ClientCommand::DisableOverlap) {
-        enqueue_outbound_message(make_status_json("ok", "overlap_disabled"));
+        enqueue_outbound_message(make_status_json("ok", "overlap_disabled"), true);
         return;
     }
 
     if (action == wsproto::CommandAction::RejectOverlap) {
-        enqueue_outbound_message(make_error_json("simulation_already_running"));
+        enqueue_outbound_message(make_error_json("simulation_already_running"), true);
         return;
     }
 
     if (action == wsproto::CommandAction::StopSimulation) {
         request_stop_all_simulations();
-        enqueue_outbound_message(make_status_json("stopped", "simulation_stopped"));
+        enqueue_outbound_message(make_status_json("stopped", "simulation_stopped"), true);
         return;
     }
 
     if (action == wsproto::CommandAction::StartSimulation) {
         const int run_id = start_simulation_task();
-        enqueue_outbound_message(make_status_json("started", "simulation_started", run_id));
+        enqueue_outbound_message(make_status_json("started", "simulation_started", run_id), true);
     }
 }
 
@@ -330,7 +344,7 @@ bool WsSession::handle_set_command(const std::string& message) {
         std::size_t idx = 0;
         try {
             out = std::stod(raw, &idx);
-            return idx == raw.size();
+            return idx == raw.size() && std::isfinite(out);
         } catch (const std::exception&) {
             return false;
         }
@@ -360,25 +374,40 @@ bool WsSession::handle_set_command(const std::string& message) {
     };
 
     auto send_config_ack = [this](const std::string& key, const std::string& value) {
-        enqueue_outbound_message(make_status_json("ok", "config_updated:" + key + "=" + value));
+        enqueue_outbound_message(make_status_json("ok", "config_updated:" + key + "=" + value), true);
     };
 
     std::string value;
     if (extract_value("set_seed:", value)) {
         uint32_t seed = 0;
         if (!parse_uint32(value, seed)) {
-            enqueue_outbound_message(make_error_json("invalid_seed"));
+            enqueue_outbound_message(make_error_json("invalid_seed"), true);
             return true;
         }
         next_simulation_config_.seed = seed;
+        if (!lob_seed_overridden_) {
+            next_simulation_config_.lob_seed = seed;
+        }
         send_config_ack("seed", value);
+        return true;
+    }
+
+    if (extract_value("set_lob_seed:", value)) {
+        uint32_t lob_seed = 0;
+        if (!parse_uint32(value, lob_seed)) {
+            enqueue_outbound_message(make_error_json("invalid_lob_seed"), true);
+            return true;
+        }
+        next_simulation_config_.lob_seed = lob_seed;
+        lob_seed_overridden_ = true;
+        send_config_ack("lob_seed", value);
         return true;
     }
 
     if (extract_value("set_iterations:", value)) {
         int iterations = 0;
         if (!parse_int(value, iterations) || iterations <= 0) {
-            enqueue_outbound_message(make_error_json("invalid_iterations"));
+            enqueue_outbound_message(make_error_json("invalid_iterations"), true);
             return true;
         }
         next_simulation_config_.iterations = iterations;
@@ -394,7 +423,7 @@ bool WsSession::handle_set_command(const std::string& message) {
                                  const char* err) {
         std::int64_t v = 0;
         if (!parse_int64(value, v) || v < 0) {
-            enqueue_outbound_message(make_error_json(err));
+            enqueue_outbound_message(make_error_json(err), true);
             return;
         }
         cfg.mean_ns = v;
@@ -405,7 +434,7 @@ bool WsSession::handle_set_command(const std::string& message) {
                                    const char* err) {
         std::int64_t v = 0;
         if (!parse_int64(value, v) || v < 0) {
-            enqueue_outbound_message(make_error_json(err));
+            enqueue_outbound_message(make_error_json(err), true);
             return;
         }
         cfg.stddev_ns = v;
@@ -416,7 +445,7 @@ bool WsSession::handle_set_command(const std::string& message) {
                                  const char* err) {
         mme::LatencyDistribution d;
         if (!parse_latency_dist(value, d)) {
-            enqueue_outbound_message(make_error_json(err));
+            enqueue_outbound_message(make_error_json(err), true);
             return;
         }
         cfg.kind = d;
@@ -480,7 +509,7 @@ bool WsSession::handle_set_command(const std::string& message) {
     if (extract_value("set_latency_seed:", value)) {
         std::uint32_t seed_v = 0;
         if (!parse_uint32(value, seed_v)) {
-            enqueue_outbound_message(make_error_json("invalid_latency_seed"));
+            enqueue_outbound_message(make_error_json("invalid_latency_seed"), true);
             return true;
         }
         next_simulation_config_.latency_seed = seed_v;
@@ -490,7 +519,7 @@ bool WsSession::handle_set_command(const std::string& message) {
 
     if (extract_value("set_strategy:", value)) {
         if (value != "heuristic" && value != "avellaneda-stoikov") {
-            enqueue_outbound_message(make_error_json("invalid_strategy"));
+            enqueue_outbound_message(make_error_json("invalid_strategy"), true);
             return true;
         }
         next_strategy_name_ = value;
@@ -501,7 +530,7 @@ bool WsSession::handle_set_command(const std::string& message) {
     if (extract_value("set_max_net_position:", value)) {
         int max_net_position = 0;
         if (!parse_int(value, max_net_position) || max_net_position <= 0) {
-            enqueue_outbound_message(make_error_json("invalid_max_net_position"));
+            enqueue_outbound_message(make_error_json("invalid_max_net_position"), true);
             return true;
         }
         next_risk_config_.max_net_position = max_net_position;
@@ -512,7 +541,7 @@ bool WsSession::handle_set_command(const std::string& message) {
     if (extract_value("set_max_notional_exposure:", value)) {
         double max_notional = 0.0;
         if (!parse_double(value, max_notional) || max_notional <= 0.0) {
-            enqueue_outbound_message(make_error_json("invalid_max_notional_exposure"));
+            enqueue_outbound_message(make_error_json("invalid_max_notional_exposure"), true);
             return true;
         }
         next_risk_config_.max_notional_exposure = max_notional;
@@ -523,7 +552,7 @@ bool WsSession::handle_set_command(const std::string& message) {
     if (extract_value("set_max_drawdown:", value)) {
         double max_drawdown = 0.0;
         if (!parse_double(value, max_drawdown) || max_drawdown <= 0.0) {
-            enqueue_outbound_message(make_error_json("invalid_max_drawdown"));
+            enqueue_outbound_message(make_error_json("invalid_max_drawdown"), true);
             return true;
         }
         next_risk_config_.max_drawdown = max_drawdown;
@@ -532,22 +561,22 @@ bool WsSession::handle_set_command(const std::string& message) {
     }
 
     if (message.rfind("set_", 0) == 0) {
-        enqueue_outbound_message(make_error_json("unknown_set_command"));
+        enqueue_outbound_message(make_error_json("unknown_set_command"), true);
         return true;
     }
 
     return false;
 }
 
-void WsSession::enqueue_outbound_message(std::string message) {
+void WsSession::enqueue_outbound_message(std::string message, bool must_deliver) {
     net::post(
         executor_,
-        [self = shared_from_this(), message = std::move(message)]() mutable {
+        [self = shared_from_this(), message = std::move(message), must_deliver]() mutable {
             if (self->stopping_) {
                 return;
             }
             const uint64_t before = self->outbound_.dropped_count;
-            if (wsproto::enqueue_outbound(self->outbound_, std::move(message))) {
+            if (wsproto::enqueue_outbound(self->outbound_, std::move(message), must_deliver)) {
                 self->do_write();
             }
             // Operator-visible drop notification: log to stderr exactly once
@@ -690,7 +719,14 @@ void WsSession::run_simulation(
         }
         MarketSimulator simulator(sim_cfg);
         MarketMaker mm(simulator.instrument_meta(), risk_cfg, std::move(strategy));
-        PerformanceModule perf(static_cast<std::size_t>(std::max(1, sim_cfg.iterations)));
+
+        // Coalesce chart snapshots to <= 1,000 intermediate frames per run so
+        // multi-thousand-step runs do not flood the Asio executor, while
+        // accumulating recent trades across skipped steps so UI trade logs
+        // stay complete (matching App.js's 5,000-trade cap).
+        constexpr std::size_t kMaxPendingTrades = 5000;
+        const int emit_stride = 1 + (sim_cfg.iterations - 1) / 1000;  // ceil, so <= 1,000 frames
+        std::vector<Trade> pending_trades;
 
         const auto wall_start = std::chrono::steady_clock::now();
         int processed = 0;
@@ -703,7 +739,6 @@ void WsSession::run_simulation(
                 break;
             }
 
-            auto iter_start = std::chrono::steady_clock::now();
             MarketDataEvent md;
             try {
                 md = simulator.generate_event();
@@ -712,44 +747,57 @@ void WsSession::run_simulation(
             }
 
             mm.on_market_data(md, simulator);
-            auto iter_end = std::chrono::steady_clock::now();
-            perf.record_latency(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(iter_end - iter_start).count());
 
             ++processed;
+            for (const auto& t : md.trades) {
+                pending_trades.push_back(t);
+            }
+            if (pending_trades.size() > kMaxPendingTrades) {
+                pending_trades.erase(
+                    pending_trades.begin(),
+                    pending_trades.begin() + static_cast<std::ptrdiff_t>(
+                        pending_trades.size() - kMaxPendingTrades));
+            }
             last_md = md;
             has_last_md = true;
-            const double elapsed_ms = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(
-                                          iter_end - wall_start)
-                                          .count();
-            const double avg_iteration_ms =
-                processed == 0 ? 0.0 : elapsed_ms / static_cast<double>(processed);
-            const double throughput_eps =
-                elapsed_ms <= 0.0 ? 0.0 : (1000.0 * static_cast<double>(processed) / elapsed_ms);
-            enqueue_outbound_message(
-                make_update_json(
-                    md,
-                    simulator.instrument_meta(),
-                    iteration,
-                    run_id,
-                    false,
-                    mm,
-                    elapsed_ms,
-                    avg_iteration_ms,
-                    processed,
-                    throughput_eps));
+
+            if ((iteration + 1) % emit_stride == 0) {
+                const auto iter_end = std::chrono::steady_clock::now();
+                const double elapsed_ms =
+                    std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(
+                        iter_end - wall_start).count();
+                const double avg_iteration_ms =
+                    processed == 0 ? 0.0 : elapsed_ms / static_cast<double>(processed);
+                const double throughput_eps =
+                    elapsed_ms <= 0.0 ? 0.0 : (1000.0 * static_cast<double>(processed) / elapsed_ms);
+                md.trades = std::move(pending_trades);
+                pending_trades.clear();
+                enqueue_outbound_message(
+                    make_update_json(
+                        md,
+                        simulator.instrument_meta(),
+                        iteration,
+                        run_id,
+                        false,
+                        mm,
+                        elapsed_ms,
+                        avg_iteration_ms,
+                        processed,
+                        throughput_eps));
+            }
         }
 
         const auto wall_end = std::chrono::steady_clock::now();
-        perf.set_wall_time(wall_end - wall_start);
         const double total_runtime_ms =
             std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(wall_end - wall_start).count();
         const double avg_iteration_ms = processed == 0 ? 0.0 : total_runtime_ms / static_cast<double>(processed);
+        const double final_throughput_eps =
+            total_runtime_ms <= 0.0 ? 0.0 : (1000.0 * static_cast<double>(processed) / total_runtime_ms);
 
         MarketDataEvent final_md;
         if (has_last_md) {
             final_md = last_md;
-            final_md.trades.clear();
+            final_md.trades = std::move(pending_trades);
         }
         enqueue_outbound_message(make_update_json(
             final_md,
@@ -761,9 +809,9 @@ void WsSession::run_simulation(
             total_runtime_ms,
             avg_iteration_ms,
             processed,
-            perf.throughput()));
+            final_throughput_eps), true);
     } catch (const std::exception& ex) {
-        enqueue_outbound_message(make_error_json(std::string("simulation_error:") + ex.what()));
+        enqueue_outbound_message(make_error_json(std::string("simulation_error:") + ex.what()), true);
     }
 
     task->done.store(true, std::memory_order_release);

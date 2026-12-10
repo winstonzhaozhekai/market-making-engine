@@ -70,15 +70,17 @@ CommandAction apply_command(SessionProtocolState& state, ClientCommand command);
 // Returns true iff the caller should kick off `do_write()` (i.e. the message
 // was enqueued AND no write was previously in flight). Returns false if the
 // message was dropped due to capacity OR if a write is already in flight.
-// On drop, `state.dropped_count` is incremented and `state.queue` is unchanged.
-bool enqueue_outbound(OutboundQueueState& state, std::string message);
+// When `must_deliver` is true (status, error, and terminal `is_final` frames),
+// the message is never dropped; if the queue is at capacity, a queued
+// intermediate update at the tail is evicted first when possible.
+bool enqueue_outbound(OutboundQueueState& state, std::string message, bool must_deliver = false);
 bool complete_outbound_write(OutboundQueueState& state);
 
 } // namespace wsproto
 
 struct WsSessionConfig {
     bool allow_overlapping_simulations = false;
-    int simulation_iterations = 1000;
+    int simulation_iterations = 50000;
     uint32_t simulation_seed = 42;
     std::string strategy_name = "heuristic";
     std::chrono::seconds heartbeat_interval{5};
@@ -133,6 +135,7 @@ private:
     net::steady_timer heartbeat_timer_;
     net::steady_timer inactivity_timer_;
     SimulationConfig next_simulation_config_;
+    bool lob_seed_overridden_ = false;
     RiskConfig next_risk_config_;
     std::string next_strategy_name_;
 
@@ -146,7 +149,7 @@ private:
     void handle_command(const std::string& message);
     bool handle_set_command(const std::string& message);
 
-    void enqueue_outbound_message(std::string message);
+    void enqueue_outbound_message(std::string message, bool must_deliver = false);
     void do_write();
     void on_write(boost::beast::error_code ec);
 

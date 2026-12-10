@@ -1,10 +1,12 @@
 #include <atomic>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -68,15 +70,87 @@ mme::LatencyDistribution parse_latency_dist(const std::string& value) {
         " (expected zero|constant|exponential|lognormal)");
 }
 
+LobModel parse_lob_model(const std::string& value) {
+    if (value == "queue_reactive" || value == "queue-reactive" || value == "qr") {
+        return LobModel::QueueReactive;
+    }
+    if (value == "legacy") {
+        return LobModel::Legacy;
+    }
+    throw std::invalid_argument(
+        "Invalid --lob-model value: " + value + " (expected queue_reactive|legacy)");
+}
+
+int parse_int_strict(const std::string& raw, const char* flag) {
+    std::size_t idx = 0;
+    long long v = 0;
+    try {
+        v = std::stoll(raw, &idx);
+    } catch (const std::exception&) {
+        throw std::invalid_argument(std::string("Invalid integer for ") + flag + ": " + raw);
+    }
+    if (idx != raw.size() || v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max()) {
+        throw std::invalid_argument(std::string("Invalid integer for ") + flag + ": " + raw);
+    }
+    return static_cast<int>(v);
+}
+
+std::int64_t parse_int64_strict(const std::string& raw, const char* flag) {
+    std::size_t idx = 0;
+    long long v = 0;
+    try {
+        v = std::stoll(raw, &idx);
+    } catch (const std::exception&) {
+        throw std::invalid_argument(std::string("Invalid int64 for ") + flag + ": " + raw);
+    }
+    if (idx != raw.size()) {
+        throw std::invalid_argument(std::string("Invalid int64 for ") + flag + ": " + raw);
+    }
+    return static_cast<std::int64_t>(v);
+}
+
+uint32_t parse_uint32_strict(const std::string& raw, const char* flag) {
+    if (!raw.empty() && raw[0] == '-') {
+        throw std::invalid_argument(std::string("Invalid uint32 for ") + flag + ": " + raw);
+    }
+    std::size_t idx = 0;
+    unsigned long long v = 0;
+    try {
+        v = std::stoull(raw, &idx, 0);
+    } catch (const std::exception&) {
+        throw std::invalid_argument(std::string("Invalid uint32 for ") + flag + ": " + raw);
+    }
+    if (idx != raw.size() || v > std::numeric_limits<uint32_t>::max()) {
+        throw std::invalid_argument(std::string("Invalid uint32 for ") + flag + ": " + raw);
+    }
+    return static_cast<uint32_t>(v);
+}
+
+double parse_double_strict(const std::string& raw, const char* flag) {
+    std::size_t idx = 0;
+    double v = 0.0;
+    try {
+        v = std::stod(raw, &idx);
+    } catch (const std::exception&) {
+        throw std::invalid_argument(std::string("Invalid number for ") + flag + ": " + raw);
+    }
+    if (idx != raw.size() || !std::isfinite(v)) {
+        throw std::invalid_argument(std::string("Invalid number for ") + flag + ": " + raw);
+    }
+    return v;
+}
+
 void print_usage() {
     std::cout << "Usage: ./market_maker_simulator [options]\n"
               << "Options:\n"
               << "  --mode <name>       simulate|replay (default: simulate)\n"
+              << "  --lob-model <name>  queue_reactive|legacy (default: queue_reactive)\n"
               << "  --strategy <name>   heuristic|avellaneda-stoikov (default: heuristic)\n"
               << "  --seed <n>          RNG seed (default: 42)\n"
-              << "  --iterations <n>    Number of events to process (default: 1000)\n"
-              << "  --volatility <f>    Per-event mid noise stddev in dollars (default: 0.5)\n"
-              << "  --spread <f>        Synthetic LOB spread in dollars (default: 0.1)\n"
+              << "  --lob-seed <n>      Override Queue-Reactive LOB RNG seed (default: --seed)\n"
+              << "  --iterations <n>    Number of events to process (default: 50000)\n"
+              << "  --volatility <f>    Legacy-only per-event mid noise stddev in dollars (default: 0.5)\n"
+              << "  --spread <f>        Legacy-only synthetic LOB spread in dollars (default: 0.1)\n"
               << "  --initial-price <f> Initial mid price in dollars (default: 100.0)\n"
               << "  --event-log <path>  Write generated MD events to binary log\n"
               << "  --replay <path>     Compatibility alias for --mode replay + replay path\n"
@@ -111,6 +185,9 @@ std::string engine_log_path;
 
 SimulationConfig parse_args(int argc, char* argv[]) {
     SimulationConfig config;
+    bool lob_seed_set = false;
+    bool spread_set = false;
+    bool volatility_set = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         std::string value;
@@ -123,11 +200,23 @@ SimulationConfig parse_args(int argc, char* argv[]) {
                 throw std::invalid_argument("Invalid --strategy value: " + value + " (expected heuristic|avellaneda-stoikov)");
             }
             strategy_name = value;
+        } else if (arg == "--lob-model") {
+            if (!read_arg_value(argc, argv, i, value)) {
+                throw std::invalid_argument("--lob-model requires a value");
+            }
+            config.lob_model = parse_lob_model(value);
         } else if (arg == "--seed") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--seed requires a value");
             }
-            config.seed = static_cast<uint32_t>(std::stoul(value));
+            config.seed = parse_uint32_strict(value, "--seed");
+            if (!lob_seed_set) config.lob_seed = config.seed;
+        } else if (arg == "--lob-seed") {
+            if (!read_arg_value(argc, argv, i, value)) {
+                throw std::invalid_argument("--lob-seed requires a value");
+            }
+            config.lob_seed = parse_uint32_strict(value, "--lob-seed");
+            lob_seed_set = true;
         } else if (arg == "--mode") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--mode requires a value");
@@ -137,22 +226,24 @@ SimulationConfig parse_args(int argc, char* argv[]) {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--iterations requires a value");
             }
-            config.iterations = std::stoi(value);
+            config.iterations = parse_int_strict(value, "--iterations");
         } else if (arg == "--volatility") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--volatility requires a value");
             }
-            config.volatility = std::stod(value);
+            config.volatility = parse_double_strict(value, "--volatility");
+            volatility_set = true;
         } else if (arg == "--spread") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--spread requires a value");
             }
-            config.spread = std::stod(value);
+            config.spread = parse_double_strict(value, "--spread");
+            spread_set = true;
         } else if (arg == "--initial-price") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--initial-price requires a value");
             }
-            config.initial_price = std::stod(value);
+            config.initial_price = parse_double_strict(value, "--initial-price");
         } else if (arg == "--feed-latency-dist") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--feed-latency-dist requires a value");
@@ -162,12 +253,12 @@ SimulationConfig parse_args(int argc, char* argv[]) {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--feed-latency-mean-ns requires a value");
             }
-            config.feed_latency.mean_ns = std::stoll(value);
+            config.feed_latency.mean_ns = parse_int64_strict(value, "--feed-latency-mean-ns");
         } else if (arg == "--feed-latency-stddev-ns") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--feed-latency-stddev-ns requires a value");
             }
-            config.feed_latency.stddev_ns = std::stoll(value);
+            config.feed_latency.stddev_ns = parse_int64_strict(value, "--feed-latency-stddev-ns");
         } else if (arg == "--ack-latency-dist") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--ack-latency-dist requires a value");
@@ -177,12 +268,12 @@ SimulationConfig parse_args(int argc, char* argv[]) {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--ack-latency-mean-ns requires a value");
             }
-            config.ack_latency.mean_ns = std::stoll(value);
+            config.ack_latency.mean_ns = parse_int64_strict(value, "--ack-latency-mean-ns");
         } else if (arg == "--ack-latency-stddev-ns") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--ack-latency-stddev-ns requires a value");
             }
-            config.ack_latency.stddev_ns = std::stoll(value);
+            config.ack_latency.stddev_ns = parse_int64_strict(value, "--ack-latency-stddev-ns");
         } else if (arg == "--matching-latency-dist") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--matching-latency-dist requires a value");
@@ -192,17 +283,17 @@ SimulationConfig parse_args(int argc, char* argv[]) {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--matching-latency-mean-ns requires a value");
             }
-            config.matching_latency.mean_ns = std::stoll(value);
+            config.matching_latency.mean_ns = parse_int64_strict(value, "--matching-latency-mean-ns");
         } else if (arg == "--matching-latency-stddev-ns") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--matching-latency-stddev-ns requires a value");
             }
-            config.matching_latency.stddev_ns = std::stoll(value);
+            config.matching_latency.stddev_ns = parse_int64_strict(value, "--matching-latency-stddev-ns");
         } else if (arg == "--latency-seed") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--latency-seed requires a value");
             }
-            config.latency_seed = static_cast<std::uint32_t>(std::stoul(value));
+            config.latency_seed = parse_uint32_strict(value, "--latency-seed");
         } else if (arg == "--event-log") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--event-log requires a value");
@@ -227,6 +318,10 @@ SimulationConfig parse_args(int argc, char* argv[]) {
         } else {
             throw std::invalid_argument("Unknown argument: " + arg);
         }
+    }
+    if ((spread_set || volatility_set) && config.lob_model == LobModel::QueueReactive) {
+        throw std::invalid_argument(
+            "--spread and --volatility only apply to --lob-model legacy");
     }
     return config;
 }
@@ -258,26 +353,10 @@ int main(int argc, char* argv[]) {
         std::cerr << "--iterations must be > 0\n";
         return 1;
     }
-    auto validate_stage = [](const char* name, const mme::StageLatencyConfig& s) -> bool {
-        if (s.mean_ns < 0) {
-            std::cerr << "--" << name << "-latency-mean-ns must be >= 0\n";
-            return false;
-        }
-        if (s.stddev_ns < 0) {
-            std::cerr << "--" << name << "-latency-stddev-ns must be >= 0\n";
-            return false;
-        }
-        if ((s.kind == mme::LatencyDistribution::Exponential ||
-             s.kind == mme::LatencyDistribution::LogNormal) && s.mean_ns == 0) {
-            std::cerr << "--" << name << "-latency-dist requires --"
-                      << name << "-latency-mean-ns > 0\n";
-            return false;
-        }
-        return true;
-    };
-    if (!validate_stage("feed",     config.feed_latency))     return 1;
-    if (!validate_stage("ack",      config.ack_latency))      return 1;
-    if (!validate_stage("matching", config.matching_latency)) return 1;
+    if (const std::string err = validate_simulation_config(config); !err.empty()) {
+        std::cerr << "Invalid configuration: " << err << "\n";
+        return 1;
+    }
     if (config.mode == SimulationMode::Replay && config.replay_log_path.empty()) {
         std::cerr << "--mode replay requires --replay <path>\n";
         return 1;
@@ -305,6 +384,8 @@ int main(int argc, char* argv[]) {
         std::unique_ptr<Logger> mm_logger;
         if (!engine_log_path.empty()) {
             mm_logger = std::make_unique<SpscLogger>(engine_log_path);
+        } else if (config.quiet) {
+            mm_logger = std::make_unique<NullLogger>();
         } else {
             mm_logger = std::make_unique<StdoutLogger>();
         }

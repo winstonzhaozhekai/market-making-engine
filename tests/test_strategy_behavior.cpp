@@ -489,7 +489,7 @@ TEST(StrategyBehavior, integration_200_snapshots) {
     QuoteDecision last;
     for (int i = 0; i < 200; ++i) {
         double mid = 100.0 + 0.5 * std::sin(i * 0.1);
-        auto snap = make_snap(mid, (i % 20) - 10, 1000);
+        auto snap = make_snap(mid, (i % 20) - 10, 1000, i * 1000);
         if (i % 3 == 0) {
             snap.trades.push_back(make_trade(Side::BUY, mid, 10));
         } else if (i % 3 == 1) {
@@ -499,6 +499,7 @@ TEST(StrategyBehavior, integration_200_snapshots) {
     }
 
     EXPECT_TRUE(last.should_quote);
+    EXPECT_GT(strat.last_sigma(), 0.0);
     EXPECT_GT(last.bid_price, Ticks{0});
     EXPECT_GT(last.ask_price, last.bid_price);
     EXPECT_GE(last.bid_size, 1);
@@ -508,7 +509,7 @@ TEST(StrategyBehavior, integration_200_snapshots) {
     QuoteDecision last2;
     for (int i = 0; i < 200; ++i) {
         double mid = 100.0 + 0.5 * std::sin(i * 0.1);
-        auto snap = make_snap(mid, (i % 20) - 10, 1000);
+        auto snap = make_snap(mid, (i % 20) - 10, 1000, i * 1000);
         if (i % 3 == 0) {
             snap.trades.push_back(make_trade(Side::BUY, mid, 10));
         } else if (i % 3 == 1) {

@@ -28,11 +28,13 @@ template <class StrategyT, class LoggerT>
 }
 
 template <class StrategyT, class LoggerT>
-static void run_bench(int events, uint32_t seed, LobModel lob_model,
+static void run_bench(int events, uint32_t seed, uint32_t lob_seed,
+                      LobModel lob_model,
                       const std::string& strategy_name,
                       StrategyT& strategy, LoggerT& logger) {
     SimulationConfig config;
     config.seed = seed;
+    config.lob_seed = lob_seed;
     config.iterations = events;
     config.quiet = true;
     config.lob_model = lob_model;
@@ -84,6 +86,8 @@ static void run_bench(int events, uint32_t seed, LobModel lob_model,
 int main(int argc, char* argv[]) {
     int events = 10000;
     uint32_t seed = 42;
+    uint32_t lob_seed = 42;
+    bool lob_seed_set = false;
     std::string strategy_name = "heuristic";
     // Match the M9/6 SimulationConfig default. Pass `--lob-model legacy`
     // to compare against the pre-M9 brownian-driven Legacy baseline.
@@ -95,6 +99,10 @@ int main(int argc, char* argv[]) {
             events = std::stoi(argv[++i]);
         } else if (arg == "--seed" && i + 1 < argc) {
             seed = static_cast<uint32_t>(std::stoul(argv[++i]));
+            if (!lob_seed_set) lob_seed = seed;
+        } else if (arg == "--lob-seed" && i + 1 < argc) {
+            lob_seed = static_cast<uint32_t>(std::stoul(argv[++i]));
+            lob_seed_set = true;
         } else if (arg == "--strategy" && i + 1 < argc) {
             strategy_name = argv[++i];
         } else if (arg == "--lob-model" && i + 1 < argc) {
@@ -110,7 +118,7 @@ int main(int argc, char* argv[]) {
                 return 1;
             }
         } else if (arg == "--help") {
-            std::cout << "Usage: bench_engine [--events N] [--seed N] "
+            std::cout << "Usage: bench_engine [--events N] [--seed N] [--lob-seed N] "
                          "[--strategy heuristic|avellaneda-stoikov] "
                          "[--lob-model legacy|queue_reactive]\n";
             return 0;
@@ -123,10 +131,10 @@ int main(int argc, char* argv[]) {
     NullLogger logger;
     if (strategy_name == "heuristic") {
         HeuristicStrategy strategy;
-        run_bench(events, seed, lob_model, strategy_name, strategy, logger);
+        run_bench(events, seed, lob_seed, lob_model, strategy_name, strategy, logger);
     } else if (strategy_name == "avellaneda-stoikov" || strategy_name == "as") {
         AvellanedaStoikovStrategy strategy;
-        run_bench(events, seed, lob_model, "avellaneda-stoikov", strategy, logger);
+        run_bench(events, seed, lob_seed, lob_model, "avellaneda-stoikov", strategy, logger);
     } else {
         std::cerr << "Unknown strategy: " << strategy_name << "\n";
         return 1;

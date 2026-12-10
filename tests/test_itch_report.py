@@ -18,9 +18,9 @@ def add(ns, ref, side, price):
     return frame(b"A", ns, struct.pack(">QcI8sI", ref, side, 300, b"TEST    ", price))
 
 
-def report(binary, path):
+def report(binary, path, *extra):
     return subprocess.run(
-        [binary, "--tape", str(path), "--symbol", "TEST"],
+        [binary, "--tape", str(path), "--symbol", "TEST", *extra],
         text=True, capture_output=True,
     )
 
@@ -45,7 +45,13 @@ def main(binary):
         result = report(binary, path)
         assert result.returncode == 0, result.stderr
         summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
+        assert summary["strategy"] == "heuristic", summary
         assert summary["events_processed"] == "5", summary
+
+        as_result = report(binary, path, "--strategy", "avellaneda-stoikov")
+        assert as_result.returncode == 0, as_result.stderr
+        as_summary = {r["metric"]: r["value"] for r in rows(as_result.stdout, "summary")}
+        assert as_summary["strategy"] == "avellaneda-stoikov", as_summary
         # Two accepted posts. The execution leaves only our own bid at 99.99,
         # which must not count as market depth, so no size amendment follows.
         assert summary["quotes_posted"] == "2", summary

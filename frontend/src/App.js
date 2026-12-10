@@ -7,7 +7,7 @@ import ComparisonView from './components/ComparisonView';
 const DEFAULT_RUN_CONFIG = {
   seed: '42',
   strategy: 'heuristic',
-  iterations: '1000',
+  iterations: '50000',
   feedLatencyUs: '0',
   maxNetPosition: '1000',
   maxNotionalExposure: '500000',
@@ -31,7 +31,7 @@ function normalizeRunConfig(config) {
   return {
     seed: Math.max(0, Math.floor(toFiniteNumber(config.seed, 42))),
     strategy: config.strategy === 'avellaneda-stoikov' ? 'avellaneda-stoikov' : 'heuristic',
-    iterations: Math.max(1, Math.floor(toFiniteNumber(config.iterations, 1000))),
+    iterations: Math.max(1, Math.floor(toFiniteNumber(config.iterations, 50000))),
     feedLatencyUs: Math.max(0, Math.floor(toFiniteNumber(config.feedLatencyUs, 0))),
     maxNetPosition: Math.max(1, Math.floor(toFiniteNumber(config.maxNetPosition, 1000))),
     maxNotionalExposure: Math.max(1, toFiniteNumber(config.maxNotionalExposure, 500000)),

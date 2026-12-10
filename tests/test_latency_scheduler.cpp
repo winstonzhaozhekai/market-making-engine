@@ -242,3 +242,11 @@ TEST(StageSampler, AllSamplesNonNegative) {
         }
     }
 }
+
+TEST(StageSampler, LogNormalZeroStddevDegeneratesToConstantMean) {
+    StageSampler smp(StageLatencyConfig{LatencyDistribution::LogNormal, 25'000, 0});
+    std::mt19937_64 rng(123);
+    for (int i = 0; i < 100; ++i) {
+        EXPECT_EQ(smp.sample(rng), 25'000);
+    }
+}

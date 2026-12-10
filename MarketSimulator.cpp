@@ -37,6 +37,10 @@ MarketSimulator::MarketSimulator(const SimulationConfig& cfg)
     trades_buf_.reserve(4);
     mm_fills_buf_.reserve(8);
 
+    if (const std::string err = validate_simulation_config(config); !err.empty()) {
+        throw std::invalid_argument("Invalid SimulationConfig: " + err);
+    }
+
     if (config.mode == SimulationMode::Replay) {
         if (config.replay_log_path.empty()) {
             throw std::runtime_error("Replay mode requires a replay log path");
@@ -77,10 +81,6 @@ MarketSimulator::MarketSimulator(const SimulationConfig& cfg)
             mme::StageSampler(config.ack_latency),
             mme::StageSampler(config.matching_latency),
             std::mt19937_64(config.latency_seed),
-            0,
-            {},
-            {},
-            {},
         });
     }
 
@@ -111,7 +111,23 @@ MarketDataEvent MarketSimulator::generate_event() {
         if (replay_index >= replay_events.size()) {
             throw std::out_of_range("Replay log exhausted");
         }
-        return replay_events[replay_index++];
+        const MarketDataEvent& ev = replay_events[replay_index++];
+        if (maker_bound_) {
+            for (const auto& f : ev.mm_fills) {
+                const auto resting = matching_engine.resting_price(f.order_id);
+                const int leaves = matching_engine.leaves_qty_of(f.order_id);
+                if (!resting || resting->side != f.side || resting->price != f.price ||
+                    leaves - f.fill_qty != f.leaves_qty) {
+                    throw std::runtime_error(
+                        "Replay divergence: recorded fill does not match active maker quote");
+                }
+                matching_engine.reduce_resting_quantity(f.order_id, f.fill_qty);
+            }
+            for (const uint64_t id : ev.inactive_order_ids) {
+                matching_engine.cancel_order(id);
+            }
+        }
+        return ev;
     }
 
     auto md = latency_ ? generate_event_with_latency() : produce_raw_md_event();
@@ -138,15 +154,17 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
         // engine depth below (M9/3).
         step_queue_reactive(trades_buf_, mm_fills_buf_);
     } else {
-        std::normal_distribution<> noise(0, volatility);
-        mid_price_dollars += noise(rng);
+        if (volatility > 0.0) {
+            std::normal_distribution<> noise(0.0, volatility);
+            mid_price_dollars += noise(rng);
+        }
         mid_price_dollars = std::max(mid_price_dollars, 0.01);
 
         update_order_book();
         simulate_trade_activity(trades_buf_, mm_fills_buf_);
     }
 
-    const auto event_creation_time = itch_ ? simulation_clock : current_time();
+    const auto event_creation_time = (itch_ || qr_) ? simulation_clock : current_time();
 
     if (qr_ || itch_) {
         // Derive MD level arrays from the matching engine's authoritative
@@ -242,29 +260,46 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
 MarketDataEvent MarketSimulator::generate_event_with_latency() {
     constexpr std::int64_t kProductionStepNs = 1000;  // 1 µs / event
     auto& L = *latency_;
-    std::vector<uint64_t> rejected;
 
     while (true) {
         L.sim_clock_ns += kProductionStepNs;
 
-        drain_ack_queue(rejected);
+        drain_latency_scheduler();
 
         MarketDataEvent raw = produce_raw_md_event();
 
-        // Defer mm_fills via matching latency. Strip both mm_fills and the
-        // derived partial_fills from the raw event so MM cannot see them
-        // until they mature.
+        // Defer mm_fills via matching latency. Execution reports share one
+        // ordered session, so visibility is monotone: a fill never overtakes
+        // an earlier one (heap ties pop in submission order).
         if (!raw.mm_fills.empty()) {
             for (auto& f : raw.mm_fills) {
-                std::int64_t visible_at = L.sim_clock_ns + L.matching.sample(L.rng);
-                L.match_queue.push_back(PendingFill{std::move(f), visible_at});
+                const std::int64_t visible_at = std::max(
+                    L.last_fill_visible_ns, L.sim_clock_ns + L.matching.sample(L.rng));
+                L.last_fill_visible_ns = visible_at;
+                if (visible_at <= L.sim_clock_ns) {
+                    L.ready_fills.push_back(std::move(f));
+                } else {
+                    std::uint64_t idx;
+                    if (!L.free_fill_slots.empty()) {
+                        idx = L.free_fill_slots.back();
+                        L.free_fill_slots.pop_back();
+                        L.fill_slots[idx] = std::move(f);
+                    } else {
+                        idx = L.fill_slots.size();
+                        L.fill_slots.push_back(std::move(f));
+                    }
+                    L.scheduler.schedule(visible_at, mme::LatencyEventKind::FillReport, idx);
+                }
             }
             raw.mm_fills.clear();
             raw.partial_fills.clear();
         }
 
-        // Schedule the raw event for feed delivery.
-        std::int64_t deliver_at = L.sim_clock_ns + L.feed.sample(L.rng);
+        // Schedule the raw event for ordered feed delivery (monotone arrival
+        // preserves sequence numbers over a FIFO transport).
+        const std::int64_t deliver_at =
+            std::max(L.last_feed_deliver_ns, L.sim_clock_ns + L.feed.sample(L.rng));
+        L.last_feed_deliver_ns = deliver_at;
         L.feed_queue.push_back(PendingFeedEvent{std::move(raw), deliver_at});
 
         // Deliver the head of feed_queue if it has matured. Attach any
@@ -273,37 +308,46 @@ MarketDataEvent MarketSimulator::generate_event_with_latency() {
             auto pending = std::move(L.feed_queue.front());
             L.feed_queue.pop_front();
 
-            while (!L.match_queue.empty() &&
-                   L.match_queue.front().visible_time_ns <= L.sim_clock_ns) {
-                auto pf = std::move(L.match_queue.front());
-                L.match_queue.pop_front();
-                if (pf.fill.leaves_qty > 0) {
+            for (auto& fill : L.ready_fills) {
+                if (fill.leaves_qty > 0) {
                     pending.md.partial_fills.push_back(PartialFillEvent{
-                        pf.fill.order_id,
-                        pf.fill.price,
-                        pf.fill.fill_qty,
-                        pf.fill.leaves_qty,
-                        pf.fill.timestamp,
+                        fill.order_id,
+                        fill.price,
+                        fill.fill_qty,
+                        fill.leaves_qty,
+                        fill.timestamp,
                     });
                 }
-                pending.md.mm_fills.push_back(std::move(pf.fill));
+                pending.md.mm_fills.push_back(std::move(fill));
             }
+            L.ready_fills.clear();
 
-            pending.md.inactive_order_ids = std::move(rejected);
+            pending.md.inactive_order_ids = std::move(L.ready_rejects);
+            L.ready_rejects.clear();
             return std::move(pending.md);
         }
     }
 }
 
-void MarketSimulator::drain_ack_queue(std::vector<uint64_t>& rejected) {
+void MarketSimulator::drain_latency_scheduler() {
     auto& L = *latency_;
-    while (!L.ack_queue.empty() &&
-           L.ack_queue.front().land_time_ns <= L.sim_clock_ns) {
-        auto po = std::move(L.ack_queue.front());
-        L.ack_queue.pop_front();
-        const auto id = po.order.order_id;
-        if (matching_engine.add_order(std::move(po.order), po.type).status == OrderStatus::REJECTED) {
-            rejected.push_back(id);
+    while (!L.scheduler.empty() &&
+           L.scheduler.peek_next_time() <= L.sim_clock_ns) {
+        const auto ev = L.scheduler.pop_next();
+        if (ev.kind == mme::LatencyEventKind::OrderLand) {
+            auto& po = L.order_slots[ev.handle];
+            if (po.active) {
+                const auto id = po.order.order_id;
+                po.active = false;
+                if (matching_engine.add_order(std::move(po.order), po.type).status ==
+                    OrderStatus::REJECTED) {
+                    L.ready_rejects.push_back(id);
+                }
+            }
+            L.free_order_slots.push_back(ev.handle);
+        } else if (ev.kind == mme::LatencyEventKind::FillReport) {
+            L.ready_fills.push_back(std::move(L.fill_slots[ev.handle]));
+            L.free_fill_slots.push_back(ev.handle);
         }
     }
 }
@@ -389,28 +433,34 @@ OrderStatus MarketSimulator::submit_order(const Order& order, OrderType type) {
         return matching_engine.add_order(order, type).status;
     }
     // Gateway-ack model: tell MM the order was acknowledged immediately,
-    // but defer landing in the matching engine by an ack-latency sample.
-    // Counterparty trades arriving in (now, now + ack_sample) cannot hit
-    // this order — that's the entire point of the stage.
+    // but defer landing in the matching engine by an ack-latency sample
+    // scheduled on the min-heap (no FIFO head-of-line blocking across
+    // independent orders).
     auto& L = *latency_;
-    std::int64_t land_at = L.sim_clock_ns + L.ack.sample(L.rng);
-    L.ack_queue.push_back(PendingOrder{order, type, land_at});
+    std::uint64_t idx;
+    if (!L.free_order_slots.empty()) {
+        idx = L.free_order_slots.back();
+        L.free_order_slots.pop_back();
+        L.order_slots[idx] = PendingOrder{order, type, true};
+    } else {
+        idx = L.order_slots.size();
+        L.order_slots.push_back(PendingOrder{order, type, true});
+    }
+    const std::int64_t land_at = L.sim_clock_ns + L.ack.sample(L.rng);
+    L.scheduler.schedule(land_at, mme::LatencyEventKind::OrderLand, idx);
     return OrderStatus::ACKNOWLEDGED;
 }
 
 bool MarketSimulator::cancel_order(uint64_t order_id) {
     if (latency_) {
-        // Pending (not-yet-landed) orders are cancellable at the gateway,
-        // matching real-exchange behavior: a not-yet-acked order can be
-        // pulled before it lands.
-        auto& q = latency_->ack_queue;
-        for (auto it = q.begin(); it != q.end(); ++it) {
-            if (it->order.order_id == order_id) {
-                q.erase(it);
+        for (auto& po : latency_->order_slots) {
+            if (po.active && po.order.order_id == order_id) {
+                po.active = false;
                 return true;
             }
         }
     }
+    // shortcut: cancel/amend ack latency for already-landed orders is synchronous (M8 deferral), upgrade to an in-flight action queue when sweeping ack latency.
     return matching_engine.cancel_order(order_id);
 }
 
@@ -418,22 +468,19 @@ bool MarketSimulator::amend_order(uint64_t order_id, Ticks new_price,
                                   int new_qty,
                                   std::chrono::system_clock::time_point ts) {
     if (latency_) {
-        // Amend the pending order in-place if it hasn't landed yet. We
-        // resample ack latency for the amended version so the stage
-        // applies symmetrically to amends.
-        auto& q = latency_->ack_queue;
-        for (auto& po : q) {
-            if (po.order.order_id == order_id) {
+        // Update the pending order at the gateway without pushing its original
+        // scheduled land_time_ns forward, so frequent repricing cannot starve arrival.
+        for (auto& po : latency_->order_slots) {
+            if (po.active && po.order.order_id == order_id) {
                 po.order.price        = new_price;
                 po.order.original_qty = new_qty;
                 po.order.leaves_qty   = new_qty;
                 po.order.updated_at   = ts;
-                po.land_time_ns = latency_->sim_clock_ns
-                                + latency_->ack.sample(latency_->rng);
                 return true;
             }
         }
     }
+    // shortcut: cancel/amend ack latency for already-landed orders is synchronous (M8 deferral), upgrade to an in-flight action queue when sweeping ack latency.
     return matching_engine.amend_order(order_id, new_price, new_qty, ts);
 }
 
@@ -550,7 +597,7 @@ void MarketSimulator::init_queue_reactive() {
     for (int level = 0; level < hlr_cfg.num_levels; ++level) {
         const int n_orders = hlr_cfg.initial_queue[level] / unit_size;
         for (int k = 0; k < n_orders; ++k) {
-            const auto ts = current_time();
+            const auto ts = simulation_clock;
             {
                 const uint64_t id = generate_order_id();
                 Order o(id, Side::BUY, bid_level_ticks(level), unit_size, ts);
@@ -570,6 +617,9 @@ void MarketSimulator::init_queue_reactive() {
 void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
                                           std::vector<FillEvent>& mm_fills) {
     constexpr std::int64_t kStepNs = 1000;  // 1 µs, matches M8 production step
+    simulation_clock += std::chrono::duration_cast<std::chrono::system_clock::duration>(
+        std::chrono::nanoseconds(kStepNs));
+    const auto step_ts = simulation_clock;
     auto& qr = *qr_;
 
     qr.event_buf.clear();
@@ -583,7 +633,7 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
                 ? bid_level_ticks(ev.level)
                 : ask_level_ticks(ev.level);
             const uint64_t id = generate_order_id();
-            Order o(id, ev.side, px, ev.qty, current_time());
+            Order o(id, ev.side, px, ev.qty, step_ts);
             matching_engine.add_order(std::move(o), OrderType::POST_ONLY);
             auto& fifo = (ev.side == Side::BUY)
                 ? qr.bid_orders[ev.level]
@@ -620,8 +670,7 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
 
             const uint64_t trade_id =
                 kTradeIdTag | static_cast<uint64_t>(sequence_number + 1);
-            const auto     ts       = current_time();
-            Order ioc(kTradeIdTag | trade_id, aggressor, ioc_px, ev.qty, ts);
+            Order ioc(kTradeIdTag | trade_id, aggressor, ioc_px, ev.qty, step_ts);
 
             auto result = matching_engine.add_order(
                 std::move(ioc), OrderType::IOC, trade_id);
@@ -639,7 +688,7 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
             }
             if (total_filled > 0) {
                 trades.emplace_back(Trade{
-                    aggressor, trade_px, total_filled, trade_id, ts
+                    aggressor, trade_px, total_filled, trade_id, step_ts
                 });
             }
 
@@ -690,11 +739,34 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
     }
 }
 
+void MarketSimulator::bind_strategy(const char* strategy_name) {
+    const std::string name = strategy_name ? strategy_name : "";
+    maker_bound_ = true;
+    if (config.mode == SimulationMode::Replay) {
+        if (!recorded_strategy_.empty() && recorded_strategy_ != name) {
+            throw std::runtime_error(
+                "Replay strategy mismatch: log recorded with '" + recorded_strategy_ +
+                "', replaying with '" + name + "'");
+        }
+        return;
+    }
+    if (event_logger_ && !name.empty()) {
+        event_logger_->log_run_meta(name, latency_.has_value());
+    }
+}
+
 void MarketSimulator::load_binary_event_log(const std::string& path) {
     MdLogReader reader(path);
     while (auto ev = reader.next()) {
         replay_events.push_back(std::move(*ev));
     }
+    if (reader.recorded_with_latency()) {
+        // shortcut: playback assumes zero latency; replaying delayed order state needs engine-time fills.
+        throw std::runtime_error(
+            "Replay of a log recorded with latency is not supported: its fills reflect "
+            "delayed order state that replay cannot reproduce. Record without latency to replay.");
+    }
+    recorded_strategy_ = reader.recorded_strategy();
     if (!replay_events.empty()) {
         sequence_number = replay_events.back().sequence_number;
         simulation_clock = replay_events.back().timestamp;
@@ -893,7 +965,7 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
         }
         case 'D': {
             const auto m = mme::itch::decode_order_delete(frame.payload);
-            matching_engine.cancel_order(kItchOrderTag | m.order_ref);
+            if (!matching_engine.cancel_order(kItchOrderTag | m.order_ref)) continue;
             return;
         }
         case 'U': {

@@ -107,3 +107,79 @@ TEST(LatencyMonotonicity, ZeroLatencyEnginesNoScheduler) {
     std::int64_t fills_b = run_to_completion(cfg);
     EXPECT_EQ(fills_a, fills_b) << "zero-latency run must be deterministic";
 }
+
+TEST(LatencyMonotonicity, PendingOrderAmendsDoNotStarveArrivalAndRandomAcksDoNotHeadOfLineBlock) {
+    // Part 1: 5 µs constant ack delay amended every 1 µs must still land on step 5.
+    SimulationConfig cfg;
+    cfg.lob_model = LobModel::Legacy;
+    cfg.quiet = true;
+    cfg.ack_latency = {mme::LatencyDistribution::Constant, 5000, 0};
+    MarketSimulator sim(cfg);
+    const auto ts = sim.generate_event().timestamp;  // step 1 (1 µs)
+    ASSERT_EQ(sim.submit_order(Order(101, Side::BUY, 9900, 5, ts), OrderType::POST_ONLY),
+              OrderStatus::ACKNOWLEDGED);
+    for (int step = 0; step < 4; ++step) {
+        ASSERT_TRUE(sim.amend_order(101, 9901 + step, 5, ts));
+        (void)sim.generate_event();
+        EXPECT_FALSE(sim.get_matching_engine().contains(101));
+    }
+    // 5th µs after submission: order lands with its latest amended price.
+    (void)sim.generate_event();
+    ASSERT_TRUE(sim.get_matching_engine().contains(101));
+    EXPECT_EQ(sim.get_matching_engine().best_price(Side::BUY), 9904);
+
+    // Part 2: under random ack latency, a fast second order can land ahead of a slower first order.
+    SimulationConfig rand_cfg;
+    rand_cfg.lob_model = LobModel::Legacy;
+    rand_cfg.quiet = true;
+    rand_cfg.latency_seed = 7;
+    rand_cfg.ack_latency = {mme::LatencyDistribution::Exponential, 20'000, 0};
+    bool saw_out_of_order_land = false;
+    for (uint32_t lseed = 1; lseed <= 50 && !saw_out_of_order_land; ++lseed) {
+        rand_cfg.latency_seed = lseed;
+        MarketSimulator rsim(rand_cfg);
+        const auto rts = rsim.generate_event().timestamp;
+        rsim.submit_order(Order(1, Side::BUY, 9800, 5, rts), OrderType::POST_ONLY);
+        rsim.submit_order(Order(2, Side::SELL, 10200, 5, rts), OrderType::POST_ONLY);
+        for (int step = 0; step < 100; ++step) {
+            (void)rsim.generate_event();
+            const bool has1 = rsim.get_matching_engine().contains(1);
+            const bool has2 = rsim.get_matching_engine().contains(2);
+            if (!has1 && has2) {
+                saw_out_of_order_land = true;
+                break;
+            }
+            if (has1 && has2) break;
+        }
+    }
+    EXPECT_TRUE(saw_out_of_order_land);
+}
+
+TEST(LatencyMonotonicity, RandomMatchingLatencyKeepsFillReportsInOrder) {
+    // Execution reports share one ordered session: under random matching
+    // latency a later fill must never be reported before an earlier one.
+    int fills = 0;
+    for (std::uint32_t lseed = 1; lseed <= 3; ++lseed) {
+        SimulationConfig cfg;
+        cfg.quiet = true;
+        cfg.iterations = 50'000;
+        cfg.latency_seed = lseed;
+        cfg.matching_latency = {mme::LatencyDistribution::Exponential, 1'000'000, 0};
+        MarketSimulator sim(cfg);
+        HeuristicStrategy strategy;
+        NullLogger logger;
+        mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+            sim.instrument_meta(), RiskConfig{}, &strategy, &logger);
+        std::chrono::system_clock::time_point prev{};
+        for (int i = 0; i < cfg.iterations; ++i) {
+            const auto md = sim.generate_event();
+            for (const auto& f : md.mm_fills) {
+                ASSERT_GE(f.timestamp, prev) << "latency_seed " << lseed << " step " << i;
+                prev = f.timestamp;
+                ++fills;
+            }
+            mm.on_market_data(md, sim);
+        }
+    }
+    EXPECT_GT(fills, 0);
+}

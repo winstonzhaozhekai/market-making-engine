@@ -1,9 +1,11 @@
 #ifndef SIMULATION_CONFIG_H
 #define SIMULATION_CONFIG_H
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
+#include "Instrument.h"
 #include "LatencyConfig.h"
 #include "QueueReactiveLob.h"
 
@@ -68,9 +70,9 @@ struct SimulationConfig {
     // latency model and vice versa.
     LobModel       lob_model = LobModel::QueueReactive;
     mme::HLRConfig hlr{};
-    std::uint32_t  lob_seed = 0xB00B5u;
+    std::uint32_t  lob_seed = 42;
 
-    int iterations = 1000;
+    int iterations = 50'000;
     std::uint32_t seed = 42;
     std::string event_log_path;
     std::string replay_log_path;
@@ -91,5 +93,48 @@ struct SimulationConfig {
             && matching_latency.is_zero();
     }
 };
+
+// Returns empty string when valid, or a short human-readable error message.
+inline std::string validate_simulation_config(const SimulationConfig& cfg) {
+    auto check_stage = [](const char* name, const mme::StageLatencyConfig& s) -> std::string {
+        if (s.mean_ns < 0) return std::string(name) + " latency mean_ns must be >= 0";
+        if (s.stddev_ns < 0) return std::string(name) + " latency stddev_ns must be >= 0";
+        if ((s.kind == mme::LatencyDistribution::Exponential ||
+             s.kind == mme::LatencyDistribution::LogNormal) && s.mean_ns <= 0) {
+            return std::string(name) + " latency distribution requires mean_ns > 0";
+        }
+        return {};
+    };
+    if (auto e = check_stage("feed", cfg.feed_latency); !e.empty()) return e;
+    if (auto e = check_stage("ack", cfg.ack_latency); !e.empty()) return e;
+    if (auto e = check_stage("matching", cfg.matching_latency); !e.empty()) return e;
+    // Replay never runs the latency scheduler, so delayed orders would never land.
+    if (cfg.mode == SimulationMode::Replay && !cfg.all_latencies_zero()) {
+        return "latency settings are not supported in replay mode";
+    }
+
+    if (!std::isfinite(cfg.tick_size) || !(cfg.tick_size > 0.0)) {
+        return "tick_size must be finite and > 0";
+    }
+    if (cfg.mode == SimulationMode::Simulate) {
+        if (!std::isfinite(cfg.initial_price) || !(cfg.initial_price > 0.0)) {
+            return "initial_price must be finite and > 0";
+        }
+        if (cfg.lob_model == LobModel::QueueReactive) {
+            const Instrument ins(cfg.tick_size);
+            if (ins.to_ticks(cfg.initial_price) <= cfg.hlr.num_levels) {
+                return "initial_price in ticks must exceed QueueReactive num_levels";
+            }
+        } else {
+            if (!std::isfinite(cfg.spread) || !(cfg.spread > 0.0)) {
+                return "spread must be finite and > 0";
+            }
+            if (!std::isfinite(cfg.volatility) || cfg.volatility < 0.0) {
+                return "volatility must be finite and >= 0";
+            }
+        }
+    }
+    return {};
+}
 
 #endif // SIMULATION_CONFIG_H

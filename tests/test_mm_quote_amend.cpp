@@ -199,6 +199,28 @@ TEST(MMQuoteAmend, smaller_size_at_same_price_preserves_queue_position) {
     EXPECT_EQ(f.engine().qty_at_depth(Side::BUY, 0), 10);
 }
 
+TEST(MMQuoteAmend, larger_size_at_same_price_is_skipped_to_keep_queue_position) {
+    Fixture f;
+    Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+
+    f.stub->next = quote(bp, ap, 10, 10);
+    f.mm->on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    uint64_t mm_bid = f.engine().order_id_at_queue_pos(Side::BUY, 0, 0);
+
+    constexpr uint64_t kExtId = 99999ULL;
+    ASSERT_EQ(f.sim->submit_order(Order(kExtId, Side::BUY, bp, 4, at(1'500'000)),
+                                  OrderType::POST_ONLY),
+              OrderStatus::ACKNOWLEDGED);
+
+    // Tick 2 — strategy wants a bigger bid at the same price: no amend is sent.
+    f.stub->next = quote(bp, ap, 20, 10);
+    f.mm->on_market_data(make_md(bp, ap, 2, 2'000'000), *f.sim);
+
+    EXPECT_EQ(f.engine().order_id_at_queue_pos(Side::BUY, 0, 0), mm_bid);
+    EXPECT_EQ(f.engine().order_id_at_queue_pos(Side::BUY, 0, 1), kExtId);
+    EXPECT_EQ(f.engine().leaves_qty_of(mm_bid), 10);
+}
+
 TEST(MMQuoteAmend, price_change_loses_position_at_new_level) {
     Fixture f;
     Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
@@ -311,7 +333,9 @@ TEST(MMQuoteAmend, quote_size_respects_position_room) {
 
     EXPECT_EQ(mm.get_inventory(), 9);
     EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);    // no room left to buy
-    EXPECT_EQ(f.engine().leaves_qty_of(ask_id), 18);    // selling only reduces
+    // Room to sell grew to 18, but a same-price size-up is skipped to keep
+    // queue priority; the resting 9 already covers the whole position.
+    EXPECT_EQ(f.engine().leaves_qty_of(ask_id), 9);
 }
 
 TEST(MMQuoteAmend, rejected_amend_cancels_stale_quote) {
@@ -328,6 +352,76 @@ TEST(MMQuoteAmend, rejected_amend_cancels_stale_quote) {
     f.mm->on_market_data(make_md(bp, ap, 2, 2'000'000), *f.sim);
 
     EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);
+}
+
+TEST(MMQuoteAmend, one_sided_book_withdraws_quotes_and_evaluates_fill_risk) {
+    Fixture f;
+    RiskConfig risk;
+    risk.max_drawdown = 0.20;
+    auto owned = std::make_unique<StubStrategy>();
+    StubStrategy* stub = owned.get();
+    MarketMaker mm(f.ins, risk, std::move(owned), std::make_unique<NullLogger>());
+
+    // Tick 1: mark is $100.00 ($99.95 / $100.05); rest a 10-share bid inside at $100.04.
+    const Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+    const Ticks inside_bid = ap - 1;
+    stub->next = quote(inside_bid, ap, 10, 10);
+    mm.on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    const auto bid_id = f.engine().order_id_at_queue_pos(Side::BUY, 0, 0);
+
+    // Tick 2: 6-share partial fill at $100.04 (4 shares left) arrives with empty
+    // external bids -> -$0.24 vs $100.00 last mark breaches max_drawdown ($0.20),
+    // and both the 4-share residual bid and 10-share ask are cancelled.
+    auto md = make_md(0, ap, 2, 2'000'000);
+    ASSERT_EQ(f.sim->submit_order(Order(500, Side::SELL, inside_bid, 6, md.timestamp), OrderType::IOC),
+              OrderStatus::FILLED);
+    ASSERT_EQ(f.engine().leaves_qty_of(bid_id), 4);
+    md.bid_levels.clear();
+    md.best_bid_size = 0;
+    md.mm_fills.push_back({bid_id, 1, Side::BUY, inside_bid, 6, 4, md.timestamp});
+    mm.on_market_data(md, *f.sim);
+
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);
+    EXPECT_EQ(f.engine().num_orders(Side::SELL), 0u);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::Breached);
+}
+
+TEST(MMQuoteAmend, quote_size_respects_exact_notional_headroom) {
+    Fixture f;
+    RiskConfig risk;
+    risk.max_notional_exposure = 500000.0;
+    risk.max_net_position = 1000;
+    risk.max_quote_size = 1000;
+    auto owned = std::make_unique<StubStrategy>();
+    StubStrategy* stub = owned.get();
+    MarketMaker mm(f.ins, risk, std::move(owned), std::make_unique<NullLogger>());
+
+    const Ticks bp = f.ins.to_ticks(599.95), ap = f.ins.to_ticks(600.05);  // mid = $600.00
+    stub->next = quote(bp, ap, 900, 900);
+    mm.on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    const auto bid_id = f.engine().order_id_at_queue_pos(Side::BUY, 0, 0);
+    EXPECT_EQ(f.engine().leaves_qty_of(bid_id), 833);  // 833 * $600 = $499,800 < $500k
+}
+
+TEST(MMQuoteAmend, colliding_quotes_split_and_transient_lock_pulls_without_cooldown) {
+    Fixture f;
+    const Ticks bp = 39, ap = 41;  // $0.39 / $0.41, mid $0.40
+    f.stub->next = quote(40, 40, 5, 5);
+    f.mm->on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    ASSERT_EQ(f.engine().num_orders(Side::BUY), 1u);
+    ASSERT_EQ(f.engine().num_orders(Side::SELL), 1u);
+    EXPECT_LT(f.engine().best_price(Side::BUY), f.engine().best_price(Side::SELL));
+
+    // Transient 1-tick external lock at 40/40 pulls quotes without a 5 s breach.
+    f.mm->on_market_data(make_md(40, 40, 2, 2'000'000), *f.sim);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);
+    EXPECT_EQ(f.engine().num_orders(Side::SELL), 0u);
+    EXPECT_EQ(f.mm->get_risk_state(), RiskState::Normal);
+
+    // Next normal tick resumes quoting immediately (0.001 s later, < 5 s cooldown).
+    f.mm->on_market_data(make_md(bp, ap, 3, 3'000'000), *f.sim);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 1u);
+    EXPECT_EQ(f.engine().num_orders(Side::SELL), 1u);
 }
 
 } // namespace

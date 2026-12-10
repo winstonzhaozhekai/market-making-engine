@@ -68,6 +68,18 @@ public:
 
     uint64_t drops() const { return ring_.drops() + oversized_drops_.load(std::memory_order_relaxed); }
 
+    // Payload: strategy name, then a latency flag byte (absent in older logs).
+    void log_run_meta(const std::string& strategy_name, bool with_latency) {
+        if (strategy_name.size() > 256) return;
+        const uint32_t payload_len =
+            static_cast<uint32_t>(sizeof(uint16_t) + strategy_name.size() + 1u);
+        char buf[sizeof(uint32_t) + 1u + sizeof(uint16_t) + 256 + 1u];
+        char* w = mme_log::write_record_header(buf, mme_log::RecordType::RUN_META, payload_len);
+        write_string(w, strategy_name);
+        mme_log::put<uint8_t>(w, with_latency ? 1 : 0);
+        ring_.try_push(buf, mme_log::framed_size(payload_len));
+    }
+
     void log_event(const MarketDataEvent& ev) {
         // Check the complete wire size before writing into the stack buffer.
         const std::size_t bytes = mme_log::framed_size(40 + 6 * sizeof(uint16_t)

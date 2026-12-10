@@ -93,4 +93,22 @@ TEST(WsProtocol, test_outbound_queue_default_capacity_is_generous) {
     EXPECT_EQ(state.dropped_count, 0u);
 }
 
+TEST(WsProtocol, test_must_deliver_evicts_droppable_tail_and_never_drops_final) {
+    wsproto::OutboundQueueState state;
+    state.max_queue_size = 3;
+
+    EXPECT_TRUE(wsproto::enqueue_outbound(state, "{\"type\":\"status\"}", true));
+    EXPECT_FALSE(wsproto::enqueue_outbound(state, "{\"is_final\":false,\"i\":1}"));
+    EXPECT_FALSE(wsproto::enqueue_outbound(state, "{\"is_final\":false,\"i\":2}"));
+    EXPECT_EQ(state.queue.size(), 3u);
+
+    // Full queue: terminal frame evicts the trailing non-final update while
+    // leaving the in-flight front message untouched.
+    EXPECT_FALSE(wsproto::enqueue_outbound(state, "{\"is_final\":true}", true));
+    EXPECT_EQ(state.queue.size(), 3u);
+    EXPECT_EQ(state.dropped_count, 1u);
+    EXPECT_EQ(state.queue.front(), "{\"type\":\"status\"}");
+    EXPECT_EQ(state.queue.back(), "{\"is_final\":true}");
+}
+
 }  // namespace

@@ -35,6 +35,7 @@ constexpr std::size_t kHeaderBytes = 16;
 
 enum class RecordType : uint8_t {
     MD_EVENT      = 0x01,
+    RUN_META      = 0x02,
     FILL          = 0x10,
     SEQ_GAP       = 0x11,
     EMPTY_BOOK    = 0x12,

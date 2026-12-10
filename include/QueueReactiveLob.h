@@ -50,20 +50,25 @@ struct HLRConfig {
     int num_levels = 5;
 
     // Limit-order arrival rate per nanosecond at each level (per side).
-    // Default: ~1000 events/s at the inside with power-law decay across
-    // depth, picked to give a non-trivial queue under the default mu.
+    // Calibrated around q* ≈ 12..25 shares (2.5..5 orders) per level under
+    // mu=2e-7 and theta=3e-6 (~3,000 market orders/s/side), keeping all
+    // Bernoulli step probabilities << 0.1 at dt=1µs while giving the
+    // heuristic maker trades and fills inside a 50 ms (50k-step) run.
+    // Avellaneda-Stoikov stays inert here: its 5 bp floor quotes 1-2 ticks
+    // behind the touch, and the fixed reference price gives its per-second
+    // volatility estimate nothing to measure.
     std::array<double, kMaxLevels> lambda_per_ns{{
-        1.0e-6, 5.0e-7, 3.3e-7, 2.5e-7, 2.0e-7
+        8.0e-6, 5.0e-6, 4.0e-6, 3.0e-6, 2.5e-6
     }};
 
     // Cancellation rate per unit-of-resting-qty per nanosecond. Total
     // cancel rate at level i is mu_per_unit_per_ns * q_i. Uniform across
     // levels for v1; HLR canonical extends to per-level mu_i.
-    double mu_per_unit_per_ns = 1.0e-7;
+    double mu_per_unit_per_ns = 2.0e-7;
 
     // Market-order arrival rate per ns at the inside (per side). Each
     // event consumes up to `mean_market_size` units from level 0.
-    double theta_per_ns = 1.0e-8;
+    double theta_per_ns = 3.0e-6;
 
     // Mean number of units carried by limit-add / cancel / market events.
     int mean_limit_size  = 5;

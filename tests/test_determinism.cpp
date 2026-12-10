@@ -9,7 +9,11 @@
 #include <string>
 #include <vector>
 #include "MarketSimulator.h"
+#include "include/HeuristicStrategy.h"
+#include "include/Logger.h"
+#include "include/MarketMakerT.h"
 #include "include/SimulationConfig.h"
+#include "strategies/AvellanedaStoikovStrategy.h"
 
 namespace {
 
@@ -209,6 +213,109 @@ TEST(Determinism, ReplayMatchesGeneration) {
     for (std::size_t i = 0; i < from_generation.events.size(); ++i) {
         expect_event_equal(from_generation.events[i], from_replay.events[i]);
     }
+
+    std::remove(log_path.c_str());
+}
+
+TEST(Determinism, ReplayWithMakerMatchesQuotesAndRejectsDifferentStrategy) {
+    const std::string log_path =
+        (std::filesystem::temp_directory_path() / "market_sim_maker_replay.log").string();
+
+    SimulationConfig writer_cfg = base_config();
+    writer_cfg.seed = 42;
+    writer_cfg.iterations = 2000;
+    writer_cfg.event_log_path = log_path;
+
+    int gen_fills = 0;
+    std::size_t gen_quotes = 0;
+    std::size_t gen_orders = 0;
+    double gen_pnl = 0.0;
+    {
+        MarketSimulator sim(writer_cfg);
+        HeuristicStrategy strat;
+        NullLogger logger;
+        mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+            sim.instrument_meta(), RiskConfig{}, &strat, &logger);
+        for (int i = 0; i < writer_cfg.iterations; ++i) {
+            auto md = sim.generate_event();
+            mm.on_market_data(md, sim);
+        }
+        gen_fills = mm.get_total_fills();
+        gen_quotes = mm.quotes_posted();
+        gen_orders = sim.get_matching_engine().num_orders(Side::BUY) +
+                     sim.get_matching_engine().num_orders(Side::SELL);
+        gen_pnl = mm.get_total_pnl();
+    }
+    ASSERT_GT(gen_fills, 0);
+
+    SimulationConfig replay_cfg = base_config();
+    replay_cfg.mode = SimulationMode::Replay;
+    replay_cfg.replay_log_path = log_path;
+    {
+        MarketSimulator sim(replay_cfg);
+        HeuristicStrategy strat;
+        NullLogger logger;
+        mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+            sim.instrument_meta(), RiskConfig{}, &strat, &logger);
+        for (int i = 0; i < writer_cfg.iterations; ++i) {
+            auto md = sim.generate_event();
+            for (const auto& f : md.mm_fills) {
+                if (f.leaves_qty == 0) {
+                    EXPECT_FALSE(sim.get_matching_engine().contains(f.order_id));
+                }
+            }
+            mm.on_market_data(md, sim);
+        }
+        EXPECT_EQ(mm.get_total_fills(), gen_fills);
+        EXPECT_EQ(mm.quotes_posted(), gen_quotes);
+        EXPECT_EQ(sim.get_matching_engine().num_orders(Side::BUY) +
+                  sim.get_matching_engine().num_orders(Side::SELL), gen_orders);
+        EXPECT_DOUBLE_EQ(mm.get_total_pnl(), gen_pnl);
+    }
+
+    // Replaying recorded maker fills against a different strategy must fail fast.
+    {
+        MarketSimulator sim(replay_cfg);
+        AvellanedaStoikovStrategy other_strat;
+        NullLogger logger;
+        mme::MarketMakerT<AvellanedaStoikovStrategy, NullLogger> mm(
+            sim.instrument_meta(), RiskConfig{}, &other_strat, &logger);
+        auto md = sim.generate_event();
+        EXPECT_THROW(mm.on_market_data(md, sim), std::runtime_error);
+    }
+
+    std::remove(log_path.c_str());
+}
+
+TEST(Determinism, ReplayRejectsLatencyLogsAndLatencyFlags) {
+    const std::string log_path =
+        (std::filesystem::temp_directory_path() / "market_sim_latency_replay.log").string();
+
+    SimulationConfig writer_cfg = base_config();
+    writer_cfg.iterations = 50;
+    writer_cfg.event_log_path = log_path;
+    writer_cfg.matching_latency = {mme::LatencyDistribution::Constant, 5000, 0};
+    {
+        MarketSimulator sim(writer_cfg);
+        HeuristicStrategy strat;
+        NullLogger logger;
+        mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+            sim.instrument_meta(), RiskConfig{}, &strat, &logger);
+        for (int i = 0; i < writer_cfg.iterations; ++i) {
+            auto md = sim.generate_event();
+            mm.on_market_data(md, sim);
+        }
+    }
+
+    SimulationConfig replay_cfg = base_config();
+    replay_cfg.mode = SimulationMode::Replay;
+    replay_cfg.replay_log_path = log_path;
+    // Recorded fills reflect delayed order state: refuse at load, not mid-run.
+    EXPECT_THROW(MarketSimulator{replay_cfg}, std::runtime_error);
+
+    // Replay never drives the latency scheduler: latency flags are rejected.
+    replay_cfg.ack_latency = {mme::LatencyDistribution::Constant, 5000, 0};
+    EXPECT_THROW(MarketSimulator{replay_cfg}, std::invalid_argument);
 
     std::remove(log_path.c_str());
 }

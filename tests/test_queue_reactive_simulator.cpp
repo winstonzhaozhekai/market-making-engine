@@ -245,3 +245,20 @@ TEST(QueueReactiveSimulator, LobSeedAndHlrFieldsInertUnderLegacy) {
         ASSERT_EQ(left.best_ask_price, right.best_ask_price) << "event " << i;
     }
 }
+
+TEST(QueueReactiveSimulator, ClockAdvancesOneMicrosecondPerStep) {
+    SimulationConfig cfg = qr_base_config();
+    MarketSimulator sim(cfg);
+    const auto first = sim.generate_event();
+    auto prev_ts = first.timestamp;
+    for (int i = 0; i < 10'000; ++i) {
+        const auto md = sim.generate_event();
+        const auto gap_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            md.timestamp - prev_ts).count();
+        ASSERT_EQ(gap_ns, 1000) << "step " << i;
+        prev_ts = md.timestamp;
+    }
+    const auto total_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        prev_ts - first.timestamp).count();
+    EXPECT_EQ(total_ns, 10'000LL * 1000LL);
+}

@@ -50,9 +50,11 @@ public:
 
     RiskState evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price);
     // Judges the quote-spread rule on the given top of book instead of md's
-    // (MarketMakerT passes the book without its own quotes).
+    // (MarketMakerT passes the book without its own quotes). Set
+    // `include_spread = false` when the external book is one-sided or
+    // transiently locked so position/drawdown/rate rules still run.
     RiskState evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price,
-                       Ticks best_bid, Ticks best_ask);
+                       Ticks best_bid, Ticks best_ask, bool include_spread = true);
 
     void engage_kill_switch();
     void reset_kill_switch();

@@ -96,18 +96,24 @@ TEST(Accounting, test_fees_and_rebates) {
     Accounting acct(100000.0, fees);
 
     acct.on_fill(Side::BUY, T(100.0), 10, /*is_maker=*/true);
-    double expected_fees = 0.0;
-    double expected_rebates = 0.10;
-    EXPECT_NEAR(acct.total_fees(), expected_fees, EPS);
-    EXPECT_NEAR(acct.total_rebates(), expected_rebates, EPS);
+    EXPECT_NEAR(acct.total_fees(), 0.10, EPS);
+    EXPECT_NEAR(acct.total_rebates(), 0.10, EPS);
 
     acct.on_fill(Side::SELL, T(102.0), 10, /*is_maker=*/false);
-    expected_fees += 0.402;
-    EXPECT_NEAR(acct.total_fees(), expected_fees, EPS);
-    EXPECT_NEAR(acct.total_rebates(), expected_rebates, EPS);
+    EXPECT_NEAR(acct.total_fees(), 0.502, EPS);
+    EXPECT_NEAR(acct.total_rebates(), 0.10, EPS);
 
     EXPECT_NEAR(acct.realized_pnl(), 20.0, EPS);
-    EXPECT_NEAR(acct.net_pnl(), 20.0 - expected_fees + expected_rebates, EPS);
+    EXPECT_NEAR(acct.net_pnl(), 19.598, EPS);
+
+    // Pure maker-rebate schedule (0 bps fee): fees stay 0, rebate counted once.
+    FeeSchedule rebate_only{0.002, 0.0, 0.0};
+    Accounting maker_acct(100000.0, rebate_only);
+    maker_acct.on_fill(Side::BUY, T(100.0), 100, /*is_maker=*/true);
+    maker_acct.on_fill(Side::SELL, T(100.0), 100, /*is_maker=*/true);
+    EXPECT_NEAR(maker_acct.total_fees(), 0.0, EPS);
+    EXPECT_NEAR(maker_acct.total_rebates(), 0.40, EPS);
+    EXPECT_NEAR(maker_acct.net_pnl(), 0.40, EPS);
 }
 
 TEST(Accounting, test_symmetric_fills) {
