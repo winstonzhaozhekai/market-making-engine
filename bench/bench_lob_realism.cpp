@@ -182,6 +182,7 @@ std::int64_t fills_at_feed_latency(const Args& args, std::int64_t feed_mean_ns) 
         catch (const std::out_of_range&) { break; }
         mm.on_market_data(md, sim);
     }
+    mm.settle(sim);
     return static_cast<std::int64_t>(mm.get_total_fills());
 }
 

@@ -37,6 +37,7 @@ public:
     void on_market_data(const MarketDataEvent& md, MarketSimulator& simulator) {
         impl_.on_market_data(md, simulator);
     }
+    void settle(MarketSimulator& simulator) { impl_.settle(simulator); }
     void report() { impl_.report(); }
 
     double get_cash()               const { return impl_.get_cash(); }

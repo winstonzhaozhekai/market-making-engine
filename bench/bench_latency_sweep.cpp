@@ -48,6 +48,7 @@ std::int64_t run_one_sweep_point(const SimulationConfig& cfg,
         }
         mm.on_market_data(md, simulator);
     }
+    mm.settle(simulator);
     return static_cast<std::int64_t>(mm.get_total_fills());
 }
 

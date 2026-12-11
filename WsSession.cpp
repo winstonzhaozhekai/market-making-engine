@@ -787,6 +787,7 @@ void WsSession::run_simulation(
             }
         }
 
+        mm.settle(simulator);
         const auto wall_end = std::chrono::steady_clock::now();
         const double total_runtime_ms =
             std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(wall_end - wall_start).count();

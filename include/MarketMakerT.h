@@ -122,6 +122,13 @@ public:
         update_quotes(md, simulator);
     }
 
+    // End of run: book executions whose reports are still in flight, so the
+    // final position and PnL include everything that traded before the stop.
+    void settle(MarketSimulator& simulator) {
+        for (const auto& fill : simulator.settle_fills()) on_fill(fill);
+        if (has_last_event_) accounting_.mark_to_market(get_mark_price());
+    }
+
     void report() {
         if (!has_last_event_) {
             std::cout << "No market data events logged. Report cannot be generated." << std::endl;

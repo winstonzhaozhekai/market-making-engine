@@ -353,6 +353,21 @@ void MarketSimulator::drain_latency_scheduler() {
     }
 }
 
+std::vector<FillEvent> MarketSimulator::settle_fills() {
+    if (!latency_) return {};
+    auto& L = *latency_;
+    std::vector<FillEvent> fills = std::move(L.ready_fills);
+    L.ready_fills.clear();
+    while (!L.scheduler.empty()) {
+        const auto ev = L.scheduler.pop_next();
+        if (ev.kind == mme::LatencyEventKind::FillReport) {
+            fills.push_back(std::move(L.fill_slots[ev.handle]));
+            L.free_fill_slots.push_back(ev.handle);
+        }
+    }
+    return fills;
+}
+
 void MarketSimulator::simulate_trade_activity(std::vector<Trade>& trades, std::vector<FillEvent>& mm_fills) {
     std::uniform_real_distribution<> prob_dist(0.0, 1.0);
     std::uniform_int_distribution<> size_dist(1, 20);

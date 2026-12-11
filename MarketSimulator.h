@@ -31,6 +31,9 @@ public:
     bool amend_order(uint64_t order_id, Ticks new_price, int new_qty,
                      std::chrono::system_clock::time_point ts);
     void bind_strategy(const char* strategy_name);
+    // Ends a latency run: every fill that executed but is not yet reported,
+    // in report order. Orders still in flight never land.
+    std::vector<FillEvent> settle_fills();
     const MatchingEngine& get_matching_engine() const { return matching_engine; }
     const Instrument& instrument_meta() const { return instrument_; }
 

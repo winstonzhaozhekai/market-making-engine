@@ -213,3 +213,37 @@ TEST(LatencyMonotonicity, RandomMatchingLatencyKeepsFillReportsInOrder) {
     }
     EXPECT_GT(fills, 0);
 }
+
+TEST(LatencyMonotonicity, SettleBooksFillsStillInFlightAtRunEnd) {
+    // Our bid at ref+1 with ask level 0 empty is filled by crossing adds.
+    // Stop at the first execution: its 1 ms report is still in flight, so
+    // only settle() can put it in the final position.
+    SimulationConfig cfg;
+    cfg.quiet = true;
+    cfg.hlr.initial_queue = {{0, 30, 40, 40, 40}};
+    cfg.matching_latency = {mme::LatencyDistribution::Constant, 1'000'000, 0};
+    MarketSimulator sim(cfg);
+    HeuristicStrategy strategy;
+    NullLogger logger;
+    mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+        sim.instrument_meta(), RiskConfig{}, &strategy, &logger);
+    const Ticks ref = Instrument(cfg.tick_size).to_ticks(cfg.initial_price);
+    constexpr uint64_t kId = (1ULL << 48) | 1;
+    constexpr int kQty = 100;
+    ASSERT_EQ(sim.submit_order(Order(kId, Side::BUY, ref + 1, kQty, {}), OrderType::POST_ONLY),
+              OrderStatus::ACKNOWLEDGED);
+
+    const auto& eng = sim.get_matching_engine();
+    bool landed = false;
+    int executed = 0;
+    for (int i = 0; i < 50'000 && executed == 0; ++i) {
+        ASSERT_TRUE(sim.generate_event().mm_fills.empty());
+        landed = landed || eng.contains(kId);
+        if (landed) executed = kQty - std::max(0, eng.leaves_qty_of(kId));
+    }
+    ASSERT_GT(executed, 0);
+
+    mm.settle(sim);
+    EXPECT_EQ(mm.get_inventory(), executed);
+    EXPECT_TRUE(sim.settle_fills().empty());
+}

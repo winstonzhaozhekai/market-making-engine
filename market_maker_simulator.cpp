@@ -454,6 +454,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        mm.settle(simulator);
         const double avg_bid = processed == 0 ? 0.0 : (sum_bid / processed);
         const double avg_ask = processed == 0 ? 0.0 : (sum_ask / processed);
         std::cout << std::fixed << std::setprecision(6);
