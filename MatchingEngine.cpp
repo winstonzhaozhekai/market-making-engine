@@ -308,14 +308,16 @@ bool MatchingEngine::cancel_order(uint64_t id) {
     return true;
 }
 
-bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_qty,
+bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_total_qty,
                                   std::chrono::system_clock::time_point ts) {
-    if (new_qty <= 0 || new_price <= 0)         return false;
+    if (new_price <= 0)                         return false;
 
     auto it = lookup_.find(id);
     if (it == lookup_.end())                    return false;
 
     OrderNode* n = it->second;
+    const int new_qty = new_total_qty - (n->original_qty - n->leaves_qty);
+    if (new_qty <= 0)                           return false;
 
     // Cross check against opposite book. Since this order rests on its own
     // side, it doesn't influence the opposite-side best — `would_cross` is
@@ -326,6 +328,7 @@ bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_qty,
 
     const bool price_changed = (new_price != n->price);
     const bool size_up       = (new_qty   >  n->leaves_qty);
+    n->original_qty = new_total_qty;
 
     if (!price_changed && !size_up) {
         // In-place size reduction (or no-op). Queue position preserved.

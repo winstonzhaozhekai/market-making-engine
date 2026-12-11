@@ -247,3 +247,31 @@ TEST(LatencyMonotonicity, SettleBooksFillsStillInFlightAtRunEnd) {
     EXPECT_EQ(mm.get_inventory(), executed);
     EXPECT_TRUE(sim.settle_fills().empty());
 }
+
+TEST(LatencyMonotonicity, DelayedFillReportsCannotBreachThePositionLimit) {
+    // Seed 42, 100 µs fill reports, 10-share limit. Sizing from reported
+    // inventory alone reached -18 shares (Legacy) and -11 (QueueReactive):
+    // a quote filled in flight was replaced at full size.
+    for (const auto lob : {LobModel::Legacy, LobModel::QueueReactive}) {
+        SimulationConfig cfg;
+        cfg.quiet = true;
+        cfg.lob_model = lob;
+        cfg.matching_latency = {mme::LatencyDistribution::Constant, 100'000, 0};
+        RiskConfig risk;
+        risk.max_net_position = 10;
+        MarketSimulator sim(cfg);
+        HeuristicStrategy strategy;
+        NullLogger logger;
+        mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+            sim.instrument_meta(), risk, &strategy, &logger);
+        const int events = lob == LobModel::Legacy ? 20'000 : 120'000;
+        for (int i = 0; i < events; ++i) {
+            mm.on_market_data(sim.generate_event(), sim);
+            ASSERT_LE(std::abs(mm.get_inventory()), risk.max_net_position)
+                << (lob == LobModel::Legacy ? "Legacy" : "QueueReactive") << " event " << i;
+        }
+        mm.settle(sim);
+        EXPECT_LE(std::abs(mm.get_inventory()), risk.max_net_position);
+        EXPECT_GT(mm.get_total_fills(), 0);
+    }
+}

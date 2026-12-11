@@ -127,7 +127,7 @@ TEST(MMQuoteAmend, retries_unchanged_quote_after_delayed_exchange_rejection) {
     auto rejection_tick = f.sim->generate_event();
     ASSERT_TRUE(f.engine().empty(Side::BUY));
     ASSERT_EQ(rejection_tick.inactive_order_ids.size(), 1u);
-    ASSERT_TRUE(f.sim->cancel_order(seller));
+    ASSERT_FALSE(f.sim->cancel_order(seller));  // in flight; lands before the requote
     f.mm->on_market_data(rejection_tick, *f.sim);
     f.sim->generate_event();
     ASSERT_FALSE(f.engine().empty(Side::BUY));

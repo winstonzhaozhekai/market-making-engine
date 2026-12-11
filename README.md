@@ -26,7 +26,7 @@ cmake --preset release && cmake --build --preset release
 - Deterministic simulation config and seeded runs (`--seed`, `--iterations`, per-stage `--feed-latency-*` / `--ack-latency-*` / `--matching-latency-*`, `--latency-seed`)
 - Replay mode from event log (`--mode replay --replay <path>`)
 - Matching engine with price-time priority, partial/full fills, cancel flow
-- Order lifecycle states (`NEW`, `ACKNOWLEDGED`, `PARTIALLY_FILLED`, `FILLED`, `CANCELED`, `REJECTED`)
+- Order lifecycle states (`NEW`, `ACKNOWLEDGED`, `PARTIALLY_FILLED`, `FILLED`, `CANCELED`, `REJECTED`, `PENDING_CANCEL`)
 - Accounting with realized/unrealized PnL, cost basis, avg entry, fees/rebates, gross/net exposure
 - Risk engine with:
   - max net position
@@ -217,7 +217,7 @@ To measure moving a resting quote between price levels, run `bench_matching` and
 ./scripts/run_m11_suite.sh --tape data/itch/10302019.NASDAQ_ITCH50 --symbol AAPL
 ```
 
-In ITCH replay, each recorded execution debits its named historical order. Trade prints use the recorded size and time, with prices rounded to the nearest positive tick on the configured grid. A simulated quote ahead in price/time priority can fill on a standard order execution (`E`). A historical add or replace that locks or crosses a simulated quote withdraws the quote without generating a fill. In latency simulations, the maker learns about a rejected submission on the next delivered update and can quote again.
+In ITCH replay, each recorded execution debits its named historical order. Trade prints use the recorded size and time, with prices rounded to the nearest positive tick on the configured grid. A simulated quote ahead in price/time priority can fill on a standard order execution (`E`). A historical add or replace that locks or crosses a simulated quote withdraws the quote without generating a fill. In latency simulations, a cancel or replace of an order already at the exchange lands after the ack delay. Replaces carry the order's new total quantity, so shares that executed meanwhile count against it (FIX/OUCH semantics). Fills, rejects and cancel confirmations return in order after the execution-report delay; the maker keeps a cancelled order as exposure and requotes that side only after its final report.
 
 The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. The midpoint, PnL marks and markouts use the book without the maker's own quotes; an empty midpoint means that book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape. `edge_pretrade_dollars` sums each fill against the midpoint just before the message that filled it. `pnl_premarket`, `pnl_rth` and `pnl_postmarket` split PnL at 09:30 and 16:00 ET.
 

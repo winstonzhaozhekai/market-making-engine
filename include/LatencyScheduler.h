@@ -46,6 +46,9 @@ enum class LatencyEventKind : std::uint8_t {
     FeedDeliver,      // sim-produced MD event reaches the MM
     OrderLand,        // MM-submitted order becomes live in matching engine
     FillReport,       // fill becomes visible in next MD event delivered to MM
+    CancelLand,       // MM cancel reaches the matching engine
+    AmendLand,        // MM replace reaches the matching engine
+    OrderDone,        // order-ended report (cancel ack, reject) reaches the MM
 };
 
 struct LatencyEvent {

@@ -6,7 +6,7 @@
 #include "include/Instrument.h"
 
 enum class Side { BUY, SELL };
-enum class OrderStatus { NEW, ACKNOWLEDGED, PARTIALLY_FILLED, FILLED, CANCELED, REJECTED };
+enum class OrderStatus { NEW, ACKNOWLEDGED, PARTIALLY_FILLED, FILLED, CANCELED, REJECTED, PENDING_CANCEL };
 
 // Order type / TIF combo, mirroring what real venues actually expose.
 //   LIMIT      — match what's marketable; rest residual at limit price.

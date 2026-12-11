@@ -342,15 +342,39 @@ void MarketSimulator::drain_latency_scheduler() {
                 po.active = false;
                 if (matching_engine.add_order(std::move(po.order), po.type).status ==
                     OrderStatus::REJECTED) {
-                    L.ready_rejects.push_back(id);
+                    report_order_done(id);
                 }
             }
             L.free_order_slots.push_back(ev.handle);
         } else if (ev.kind == mme::LatencyEventKind::FillReport) {
             L.ready_fills.push_back(std::move(L.fill_slots[ev.handle]));
             L.free_fill_slots.push_back(ev.handle);
+        } else if (ev.kind == mme::LatencyEventKind::CancelLand) {
+            matching_engine.cancel_order(ev.handle);
+            report_order_done(ev.handle);  // a too-late cancel is answered too
+        } else if (ev.kind == mme::LatencyEventKind::AmendLand) {
+            const auto a = L.amend_slots[ev.handle];
+            L.free_amend_slots.push_back(ev.handle);
+            // A replace that would cross or has no shares left ends the order,
+            // as on venues that cancel a post-only order whose replace fails.
+            if (!matching_engine.amend_order(a.order_id, a.price, a.total_qty, a.ts)) {
+                matching_engine.cancel_order(a.order_id);
+                report_order_done(a.order_id);
+            }
+        } else if (ev.kind == mme::LatencyEventKind::OrderDone) {
+            L.ready_rejects.push_back(ev.handle);
         }
     }
+}
+
+// Exchange responses share one ordered session with fill reports, so an
+// order's final report never overtakes its fills.
+void MarketSimulator::report_order_done(uint64_t order_id) {
+    auto& L = *latency_;
+    const std::int64_t visible_at =
+        std::max(L.last_fill_visible_ns, L.sim_clock_ns + L.matching.sample(L.rng));
+    L.last_fill_visible_ns = visible_at;
+    L.scheduler.schedule(visible_at, mme::LatencyEventKind::OrderDone, order_id);
 }
 
 std::vector<FillEvent> MarketSimulator::settle_fills() {
@@ -468,36 +492,54 @@ OrderStatus MarketSimulator::submit_order(const Order& order, OrderType type) {
 }
 
 bool MarketSimulator::cancel_order(uint64_t order_id) {
-    if (latency_) {
-        for (auto& po : latency_->order_slots) {
-            if (po.active && po.order.order_id == order_id) {
-                po.active = false;
-                return true;
-            }
+    if (!latency_) {
+        matching_engine.cancel_order(order_id);
+        return true;
+    }
+    auto& L = *latency_;
+    for (auto& po : L.order_slots) {
+        if (po.active && po.order.order_id == order_id) {
+            po.active = false;  // never left the gateway
+            return true;
         }
     }
-    // shortcut: cancel/amend ack latency for already-landed orders is synchronous (M8 deferral), upgrade to an in-flight action queue when sweeping ack latency.
-    return matching_engine.cancel_order(order_id);
+    L.last_modify_land_ns =
+        std::max(L.last_modify_land_ns, L.sim_clock_ns + L.ack.sample(L.rng));
+    L.scheduler.schedule(L.last_modify_land_ns, mme::LatencyEventKind::CancelLand, order_id);
+    return false;
 }
 
 bool MarketSimulator::amend_order(uint64_t order_id, Ticks new_price,
-                                  int new_qty,
+                                  int new_total_qty,
                                   std::chrono::system_clock::time_point ts) {
-    if (latency_) {
-        // Update the pending order at the gateway without pushing its original
-        // scheduled land_time_ns forward, so frequent repricing cannot starve arrival.
-        for (auto& po : latency_->order_slots) {
-            if (po.active && po.order.order_id == order_id) {
-                po.order.price        = new_price;
-                po.order.original_qty = new_qty;
-                po.order.leaves_qty   = new_qty;
-                po.order.updated_at   = ts;
-                return true;
-            }
+    if (!latency_) {
+        return matching_engine.amend_order(order_id, new_price, new_total_qty, ts);
+    }
+    auto& L = *latency_;
+    // Update the pending order at the gateway without pushing its original
+    // scheduled land_time_ns forward, so frequent repricing cannot starve arrival.
+    for (auto& po : L.order_slots) {
+        if (po.active && po.order.order_id == order_id) {
+            po.order.price        = new_price;
+            po.order.original_qty = new_total_qty;
+            po.order.leaves_qty   = new_total_qty;
+            po.order.updated_at   = ts;
+            return true;
         }
     }
-    // shortcut: cancel/amend ack latency for already-landed orders is synchronous (M8 deferral), upgrade to an in-flight action queue when sweeping ack latency.
-    return matching_engine.amend_order(order_id, new_price, new_qty, ts);
+    std::uint64_t idx;
+    if (!L.free_amend_slots.empty()) {
+        idx = L.free_amend_slots.back();
+        L.free_amend_slots.pop_back();
+        L.amend_slots[idx] = PendingAmend{order_id, new_price, new_total_qty, ts};
+    } else {
+        idx = L.amend_slots.size();
+        L.amend_slots.push_back(PendingAmend{order_id, new_price, new_total_qty, ts});
+    }
+    L.last_modify_land_ns =
+        std::max(L.last_modify_land_ns, L.sim_clock_ns + L.ack.sample(L.rng));
+    L.scheduler.schedule(L.last_modify_land_ns, mme::LatencyEventKind::AmendLand, idx);
+    return true;
 }
 
 void MarketSimulator::update_order_book() {

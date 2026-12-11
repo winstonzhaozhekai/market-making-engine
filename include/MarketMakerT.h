@@ -214,12 +214,10 @@ private:
 
         auto& slot = active_orders_[side_index(fill.side)];
         if (slot && slot->order_id == fill.order_id) {
-            if (fill.leaves_qty == 0) {
-                slot.reset();
-            } else {
-                slot->leaves_qty = fill.leaves_qty;
-                slot->status = OrderStatus::PARTIALLY_FILLED;
-            }
+            // Our leaves are the last total we sent minus fills reported so far;
+            // the fill's own leaves can predate a replace still in flight.
+            if (fill.leaves_qty == 0) slot.reset();
+            else                      slot->leaves_qty -= fill.fill_qty;
         }
 
         logger_->on_fill(fill, instrument_, accounting_.position(), accounting_.cash(),
@@ -228,10 +226,11 @@ private:
 
     void cancel_side(Side side, MarketSimulator& simulator, std::chrono::system_clock::time_point now) {
         auto& slot = active_orders_[side_index(side)];
-        if (!slot) return;
+        if (!slot || slot->status == OrderStatus::PENDING_CANCEL) return;
         risk_manager_.record_cancel(now);
-        simulator.cancel_order(slot->order_id);
-        slot.reset();
+        // A cancel in flight keeps the order as exposure until its final report.
+        if (simulator.cancel_order(slot->order_id)) slot.reset();
+        else slot->status = OrderStatus::PENDING_CANCEL;
     }
 
     void cancel_all_orders(MarketSimulator& simulator, std::chrono::system_clock::time_point now) {
@@ -252,7 +251,7 @@ private:
         out.clear();
         for (const auto& level : levels) {
             const int size = (own && level.order_id == own->order_id)
-                ? level.size - own->leaves_qty
+                ? level.size - std::max(0, own->leaves_qty)
                 : level.size;
             if (size <= 0) continue;
             out.push_back(level);
@@ -335,6 +334,8 @@ private:
                      MarketSimulator& simulator,
                      std::chrono::system_clock::time_point ts) {
         auto& slot = active_orders_[side_index(side)];
+        // One order per side: requote only after the old one's final report.
+        if (slot && slot->status == OrderStatus::PENDING_CANCEL) return;
 
         if (!slot) {
             uint64_t id = generate_order_id();
@@ -353,9 +354,12 @@ private:
             return;
         }
 
-        if (simulator.amend_order(slot->order_id, price, qty, ts)) {
-            slot->price      = price;
-            slot->leaves_qty = qty;
+        // The replace carries a new total: shares reported filled count toward it.
+        const int total = slot->original_qty - slot->leaves_qty + qty;
+        if (simulator.amend_order(slot->order_id, price, total, ts)) {
+            slot->price        = price;
+            slot->original_qty = total;
+            slot->leaves_qty   = qty;
             slot->updated_at = ts;
             risk_manager_.record_quote(ts);
         } else {

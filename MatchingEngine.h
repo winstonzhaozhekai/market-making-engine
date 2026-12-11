@@ -60,14 +60,16 @@ public:
     // O(1) cancel by id. Returns false if id not resting.
     bool cancel_order(uint64_t id);
 
-    // NASDAQ-style amend:
-    //   same price + new_qty <= leaves_qty : queue position preserved
-    //   same price + new_qty >  leaves_qty : position lost (requeued at tail)
-    //   different price                     : position lost (requeued at tail)
-    //   amend would cross opposite side     : REJECTED
-    //   new_qty/new_price non-positive      : REJECTED
-    //   id not resting                      : returns false
-    bool amend_order(uint64_t id, Ticks new_price, int new_qty,
+    // FIX/OUCH-style replace. `new_total_qty` is the order's new total, so
+    // shares executed before the replace arrives count against it:
+    // new leaves = new_total_qty - executed. Then:
+    //   same price + new leaves <= leaves_qty : queue position preserved
+    //   same price + new leaves >  leaves_qty : position lost (requeued at tail)
+    //   different price                        : position lost (requeued at tail)
+    //   amend would cross opposite side        : REJECTED
+    //   new leaves / new_price non-positive    : REJECTED
+    //   id not resting                         : returns false
+    bool amend_order(uint64_t id, Ticks new_price, int new_total_qty,
                      std::chrono::system_clock::time_point ts);
 
     // ---- Inspection (replaces old vector accessors) ------------------

@@ -27,8 +27,15 @@ public:
     // `type` is the realistic exchange order-type flag. MM-side callers
     // pass POST_ONLY; future LIMIT/IOC counterparty agents land in M9.
     OrderStatus submit_order(const Order& order, OrderType type);
+    // Under latency, a cancel or replace of an order already at the exchange
+    // lands after an ack delay, behind the session's earlier requests.
+    // cancel_order returns true when the order is gone now, false when the
+    // cancel is in flight: a final report follows (its id in
+    // inactive_order_ids, or a fill leaving 0).
     bool cancel_order(uint64_t order_id);
-    bool amend_order(uint64_t order_id, Ticks new_price, int new_qty,
+    // `new_total_qty` includes shares already executed (FIX/OUCH replace).
+    // Under latency a replace that fails when it lands ends the order.
+    bool amend_order(uint64_t order_id, Ticks new_price, int new_total_qty,
                      std::chrono::system_clock::time_point ts);
     void bind_strategy(const char* strategy_name);
     // Ends a latency run: every fill that executed but is not yet reported,
@@ -69,6 +76,12 @@ private:
         OrderType type;
         bool      active = false;
     };
+    struct PendingAmend {
+        uint64_t                              order_id;
+        Ticks                                 price;
+        int                                   total_qty;
+        std::chrono::system_clock::time_point ts;
+    };
     struct PendingFeedEvent {
         MarketDataEvent md;
         std::int64_t    deliver_time_ns;
@@ -89,6 +102,9 @@ private:
         std::deque<PendingFeedEvent> feed_queue{};
         std::vector<FillEvent>       ready_fills{};
         std::vector<uint64_t>        ready_rejects{};
+        std::int64_t                 last_modify_land_ns = 0;
+        std::vector<PendingAmend>    amend_slots{};
+        std::vector<std::uint64_t>   free_amend_slots{};
     };
     std::optional<LatencyState> latency_;
 
@@ -150,6 +166,7 @@ private:
     MarketDataEvent produce_raw_md_event();
     MarketDataEvent generate_event_with_latency();
     void drain_latency_scheduler();
+    void report_order_done(uint64_t order_id);
 
     void initialize_order_book();
     void update_order_book();

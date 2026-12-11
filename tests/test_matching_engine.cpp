@@ -308,4 +308,22 @@ TEST(MatchingEngine, amend_nonexistent_returns_false) {
     EXPECT_FALSE(engine.amend_order(1, Ticks{0}, 5, make_ts(2)));   // bad price
 }
 
+TEST(MatchingEngine, amend_quantity_is_the_new_total_so_executed_shares_count) {
+    // The sender amends 10 -> 9 without having seen an 8-share fill: only 1
+    // more share may trade, and it is a size-down that keeps queue position.
+    MatchingEngine engine;
+    post(engine, 1, Side::BUY, T(100.0), 10, make_ts(1));
+    post(engine, 2, Side::BUY, T(100.0), 10, make_ts(2));
+    ioc(engine, 100, Side::SELL, T(100.0), 8, make_ts(3));
+    ASSERT_EQ(engine.leaves_qty_of(1), 2);
+
+    EXPECT_TRUE(engine.amend_order(1, T(100.0), 9, make_ts(4)));
+    EXPECT_EQ(engine.leaves_qty_of(1), 1);
+    EXPECT_EQ(engine.order_id_at_queue_pos(Side::BUY, 0, 0), 1u);
+
+    // A total at or below what already executed leaves nothing to rest.
+    EXPECT_FALSE(engine.amend_order(1, T(100.0), 8, make_ts(5)));
+    EXPECT_EQ(engine.leaves_qty_of(1), 1);
+}
+
 }  // namespace
