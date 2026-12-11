@@ -541,10 +541,11 @@ std::chrono::system_clock::time_point MarketSimulator::current_time() {
 //   qr_->bid_side.queue_at(i)  ==  sum of leaves_qty of resting synthetic
 //                                  orders at bid_level_ticks(i) in the
 //                                  matching engine.
-// Every synthetic order rests at exactly cfg.hlr.mean_limit_size units.
-// LimitAdd push_back to fifo[level]; Cancel pop_back; MarketOrder consumes
-// inside qty via an IOC and we walk SubmitResult.fills to update FIFOs +
-// HLR.q. MM-side fills (kSimOrderTag bit clear) propagate to mm_fills.
+// LimitAdd is a LIMIT order: it trades with any of our quotes it crosses
+// and rests the rest at the back of fifo[level]; Cancel pop_back;
+// MarketOrder consumes inside qty via an IOC. MM-side fills (kSimOrderTag
+// bit clear) propagate to mm_fills. Each step corrects HLR.q by what the
+// engine actually rested, cancelled and filled.
 
 Ticks MarketSimulator::bid_level_ticks(int level) const {
     return qr_->ref_ticks - Ticks{static_cast<Ticks>(level + 1)};
@@ -627,7 +628,14 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
     qr.bid_side.step(kStepNs, qr.rng, qr.event_buf);
     qr.ask_side.step(kStepNs, qr.rng, qr.event_buf);
 
+    // The primitive moved q by what it expected each event to do; the engine
+    // decides what rests (our quotes absorb flow, a cancel can find nothing).
+    // Collect the difference and apply it once, after all events: applied
+    // per event, q's clamp at zero could swallow part of a correction.
+    std::array<std::array<int, mme::HLRConfig::kMaxLevels>, 2> fix{};
     for (const auto& ev : qr.event_buf) {
+        auto& q_fix = fix[ev.side == Side::BUY ? 0 : 1];
+        auto& fifo = (ev.side == Side::BUY) ? qr.bid_orders[ev.level] : qr.ask_orders[ev.level];
         switch (ev.kind) {
         case mme::HLREventKind::LimitAdd: {
             const Ticks px = (ev.side == Side::BUY)
@@ -635,26 +643,35 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
                 : ask_level_ticks(ev.level);
             const uint64_t id = generate_order_id();
             Order o(id, ev.side, px, ev.qty, step_ts);
-            matching_engine.add_order(std::move(o), OrderType::POST_ONLY);
-            auto& fifo = (ev.side == Side::BUY)
-                ? qr.bid_orders[ev.level]
-                : qr.ask_orders[ev.level];
-            fifo.push_back(id);
+            // A limit order that crosses our quote trades with it, as on an
+            // exchange; only our quotes can sit across the reference price.
+            const uint64_t trade_id =
+                kTradeIdTag | static_cast<uint64_t>(sequence_number + 1);
+            const auto result =
+                matching_engine.add_order(std::move(o), OrderType::LIMIT, trade_id);
+            int filled = 0;
+            for (const auto& fill : result.fills) {
+                assert((fill.order_id & kSimOrderTag) == 0);
+                filled += fill.fill_qty;
+                mm_fills.push_back(fill);
+            }
+            q_fix[ev.level] -= filled;
+            if (filled > 0) {
+                trades.emplace_back(Trade{
+                    ev.side, result.fills.front().price, filled, trade_id, step_ts
+                });
+            }
+            if (filled < ev.qty) fifo.push_back(id);
             break;
         }
         case mme::HLREventKind::Cancel: {
-            auto& fifo = (ev.side == Side::BUY)
-                ? qr.bid_orders[ev.level]
-                : qr.ask_orders[ev.level];
+            int cancelled = 0;
             if (!fifo.empty()) {
-                const uint64_t id = fifo.back();
+                cancelled = matching_engine.leaves_qty_of(fifo.back());
+                matching_engine.cancel_order(fifo.back());
                 fifo.pop_back();
-                matching_engine.cancel_order(id);
             }
-            // If fifo empty here, the resting order was already consumed
-            // by a same-step MarketOrder above (rare with Bernoulli draws
-            // at 1µs step rates). HLR.q was decremented at sample time so
-            // a stale Cancel just drops without side-effect.
+            q_fix[ev.level] += ev.qty - cancelled;
             break;
         }
         case mme::HLREventKind::MarketOrder: {
@@ -693,49 +710,37 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
                 });
             }
 
-            // Settle each fill against either the synthetic FIFO or MM.
-            constexpr uint64_t kSimMask = kSimOrderTag;
-            int synthetic_consumed_units = 0;
+            // Settle synthetic fills by level (the primitive took ev.qty
+            // from level 0); drop fully filled orders; MM fills go out.
+            q_fix[0] += ev.qty;
             for (const auto& fill : result.fills) {
-                const bool is_synthetic = (fill.order_id & kSimMask) != 0;
-                if (is_synthetic) {
-                    synthetic_consumed_units += fill.fill_qty;
-                    // Find which HLR level this synthetic order was at,
-                    // and remove from FIFO if fully filled.
-                    const int level = (fill.side == Side::BUY)
-                        ? bid_level_of_price(fill.price)
-                        : ask_level_of_price(fill.price);
-                    if (level >= 0 && fill.leaves_qty == 0) {
-                        auto& fifo = (fill.side == Side::BUY)
-                            ? qr.bid_orders[level]
-                            : qr.ask_orders[level];
-                        for (auto it = fifo.begin(); it != fifo.end(); ++it) {
-                            if (*it == fill.order_id) {
-                                fifo.erase(it);
-                                break;
-                            }
-                        }
-                    }
-                } else {
+                if ((fill.order_id & kSimOrderTag) == 0) {
                     mm_fills.push_back(fill);
+                    continue;
                 }
-            }
-
-            // Reconcile HLR.q with what actually happened. The primitive
-            // pre-decremented q[0] by ev.qty assuming all consumption
-            // came from synthetic at level 0. If MM was at the inside,
-            // some of that ev.qty was absorbed by MM and synthetic at
-            // level 0 should not have moved. Refund the MM portion to
-            // preserve the invariant
-            //   HLR.q[level] == resting synthetic units at that level.
-            const int mm_absorbed = ev.qty - synthetic_consumed_units;
-            if (mm_absorbed > 0) {
-                auto& hlr_side = (ev.side == Side::BUY)
-                    ? qr.bid_side : qr.ask_side;
-                hlr_side.on_external_increment(0, mm_absorbed);
+                const int level = (fill.side == Side::BUY)
+                    ? bid_level_of_price(fill.price)
+                    : ask_level_of_price(fill.price);
+                if (level >= 0) q_fix[level] -= fill.fill_qty;
+                if (level >= 0 && fill.leaves_qty == 0) {
+                    auto& filled_fifo = (fill.side == Side::BUY)
+                        ? qr.bid_orders[level]
+                        : qr.ask_orders[level];
+                    const auto it = std::find(filled_fifo.begin(), filled_fifo.end(), fill.order_id);
+                    if (it != filled_fifo.end()) filled_fifo.erase(it);
+                }
             }
             break;
         }
+        }
+    }
+
+    for (int side = 0; side < 2; ++side) {
+        auto& hlr = side == 0 ? qr.bid_side : qr.ask_side;
+        for (int level = 0; level < hlr.num_levels(); ++level) {
+            const int d = fix[side][level];
+            if (d > 0) hlr.on_external_increment(level, d);
+            if (d < 0) hlr.on_external_decrement(level, -d);
         }
     }
 }

@@ -262,3 +262,34 @@ TEST(QueueReactiveSimulator, ClockAdvancesOneMicrosecondPerStep) {
         prev_ts - first.timestamp).count();
     EXPECT_EQ(total_ns, 10'000LL * 1000LL);
 }
+
+TEST(QueueReactiveSimulator, AddsCrossingOurQuoteTradeWithItInsteadOfCountingAsDepth) {
+    // Our bid rests at ref+1 while ask level 0 (ref+1) is empty. Synthetic
+    // asks added there cross it: they must trade with it. A rejected add must
+    // not count as ask depth, which would let buy market orders sweep ref+2.
+    // A sweep still happens when an add and a buy market order land in the
+    // same 1 µs step (the primitive gates market orders on its own q).
+    SimulationConfig cfg = qr_base_config();
+    cfg.hlr.initial_queue = {{0, 30, 40, 40, 40}};
+    MarketSimulator sim(cfg);
+    const Ticks ref = Instrument(cfg.tick_size).to_ticks(cfg.initial_price);
+    constexpr uint64_t kId = (1ULL << 48) | 1;
+    ASSERT_EQ(sim.submit_order(Order(kId, Side::BUY, ref + 1, 100'000, {}), OrderType::POST_ONLY),
+              OrderStatus::ACKNOWLEDGED);
+
+    int absorbed = 0;
+    int buy_sweeps = 0;
+    for (int i = 0; i < 50'000; ++i) {
+        const auto md = sim.generate_event();
+        for (const auto& t : md.trades) {
+            buy_sweeps += t.aggressor_side == Side::BUY && t.price > ref + 1;
+        }
+        for (const auto& f : md.mm_fills) {
+            ASSERT_EQ(f.order_id, kId);
+            ASSERT_EQ(f.price, ref + 1);
+            absorbed += f.fill_qty;
+        }
+    }
+    EXPECT_GT(absorbed, 0);
+    EXPECT_LE(buy_sweeps, 3);
+}
