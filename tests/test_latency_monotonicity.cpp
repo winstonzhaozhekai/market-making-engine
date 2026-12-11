@@ -155,6 +155,36 @@ TEST(LatencyMonotonicity, PendingOrderAmendsDoNotStarveArrivalAndRandomAcksDoNot
     EXPECT_TRUE(saw_out_of_order_land);
 }
 
+TEST(LatencyMonotonicity, FeedLagDoesNotRatchetAfterDelaySpikes) {
+    // With zero matching latency a fill rides the next delivered event, so
+    // fill time minus that event's creation time is the feed lag right now.
+    // In-order delivery of 10 µs exponential draws gives a ~30 µs lag; the
+    // ratchet bug held it at the run's worst spike (137 µs on this seed).
+    SimulationConfig cfg;
+    cfg.quiet = true;
+    cfg.latency_seed = 0xC0FFEEu;
+    cfg.feed_latency = {mme::LatencyDistribution::Exponential, 10'000, 0};
+    MarketSimulator sim(cfg);
+    HeuristicStrategy strategy;
+    NullLogger logger;
+    mme::MarketMakerT<HeuristicStrategy, NullLogger> mm(
+        sim.instrument_meta(), RiskConfig{}, &strategy, &logger);
+    double lag_sum_ns = 0.0;
+    int fills = 0;
+    for (int i = 0; i < 50'000; ++i) {
+        const auto md = sim.generate_event();
+        for (const auto& f : md.mm_fills) {
+            if (i < 25'000) continue;  // late half: after spikes have had time to pile up
+            lag_sum_ns += static_cast<double>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(f.timestamp - md.timestamp).count());
+            ++fills;
+        }
+        mm.on_market_data(md, sim);
+    }
+    ASSERT_GT(fills, 0);
+    EXPECT_LT(lag_sum_ns / fills, 60'000.0) << "mean feed lag at fill time, ns";
+}
+
 TEST(LatencyMonotonicity, RandomMatchingLatencyKeepsFillReportsInOrder) {
     // Execution reports share one ordered session: under random matching
     // latency a later fill must never be reported before an earlier one.

@@ -262,6 +262,32 @@ MarketDataEvent MarketSimulator::generate_event_with_latency() {
     auto& L = *latency_;
 
     while (true) {
+        // Deliver a matured head before producing more: otherwise each call
+        // produces >= 1 and delivers <= 1, so a backlog from one delay spike
+        // never drains and feed lag ratchets to its running maximum.
+        if (!L.feed_queue.empty() && L.feed_queue.front().deliver_time_ns <= L.sim_clock_ns) {
+            auto pending = std::move(L.feed_queue.front());
+            L.feed_queue.pop_front();
+
+            for (auto& fill : L.ready_fills) {
+                if (fill.leaves_qty > 0) {
+                    pending.md.partial_fills.push_back(PartialFillEvent{
+                        fill.order_id,
+                        fill.price,
+                        fill.fill_qty,
+                        fill.leaves_qty,
+                        fill.timestamp,
+                    });
+                }
+                pending.md.mm_fills.push_back(std::move(fill));
+            }
+            L.ready_fills.clear();
+
+            pending.md.inactive_order_ids = std::move(L.ready_rejects);
+            L.ready_rejects.clear();
+            return std::move(pending.md);
+        }
+
         L.sim_clock_ns += kProductionStepNs;
 
         drain_latency_scheduler();
@@ -301,31 +327,6 @@ MarketDataEvent MarketSimulator::generate_event_with_latency() {
             std::max(L.last_feed_deliver_ns, L.sim_clock_ns + L.feed.sample(L.rng));
         L.last_feed_deliver_ns = deliver_at;
         L.feed_queue.push_back(PendingFeedEvent{std::move(raw), deliver_at});
-
-        // Deliver the head of feed_queue if it has matured. Attach any
-        // matched fills whose visibility window has also matured.
-        if (L.feed_queue.front().deliver_time_ns <= L.sim_clock_ns) {
-            auto pending = std::move(L.feed_queue.front());
-            L.feed_queue.pop_front();
-
-            for (auto& fill : L.ready_fills) {
-                if (fill.leaves_qty > 0) {
-                    pending.md.partial_fills.push_back(PartialFillEvent{
-                        fill.order_id,
-                        fill.price,
-                        fill.fill_qty,
-                        fill.leaves_qty,
-                        fill.timestamp,
-                    });
-                }
-                pending.md.mm_fills.push_back(std::move(fill));
-            }
-            L.ready_fills.clear();
-
-            pending.md.inactive_order_ids = std::move(L.ready_rejects);
-            L.ready_rejects.clear();
-            return std::move(pending.md);
-        }
     }
 }
 
