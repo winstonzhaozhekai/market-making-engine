@@ -216,24 +216,39 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
     return result;
 }
 
-void MatchingEngine::rest_displayed_order(const Order& order, std::vector<uint64_t>& withdrawn) {
+void MatchingEngine::rest_displayed_order(const Order& order, std::vector<FillEvent>& maker_fills,
+                                          std::vector<uint64_t>& withdrawn) {
     if (order.leaves_qty <= 0 || order.price <= 0 || contains(order.order_id)) {
         throw std::runtime_error("Invalid or duplicate displayed order");
     }
-    // A display is evidence of resting liquidity. Withdraw conflicting simulated
-    // quotes without inventing executions; the tape can itself be locked.
+    // Had our quotes been on the exchange, this order would have traded with
+    // them first: fill them in price-time order up to its size, at their own
+    // prices. The tape's order still rests in full (no market impact), and
+    // historical orders it locks are a rounding artifact, so they take nothing.
+    // shortcut: what is left of a crossed quote is withdrawn, since the full add
+    // still rests against it; upgrade if replay ever models the add's impact.
+    int budget = order.leaves_qty;
     const auto collect_crossed = [&](const auto& opposite) {
         const auto end = opposite.upper_bound(order.price);
         for (auto level = opposite.begin(); level != end; ++level) {
             for (auto* n = level->second.head; n; n = n->next) {
-                if (!n->historical) withdrawn.push_back(n->order_id);
+                if (n->historical) continue;
+                const int filled = std::min(budget, n->leaves_qty);
+                budget -= filled;
+                if (filled > 0) {
+                    maker_fills.push_back({n->order_id, order.order_id, n->side, n->price, filled,
+                                           n->leaves_qty - filled, order.created_at});
+                }
+                if (filled < n->leaves_qty) withdrawn.push_back(n->order_id);
             }
         }
     };
     if (would_cross(order.side, order.price)) {
+        const auto first_fill = maker_fills.size();
         const auto first = withdrawn.size();
         if (order.side == Side::BUY) collect_crossed(asks_);
         else collect_crossed(bids_);
+        for (auto i = first_fill; i < maker_fills.size(); ++i) cancel_order(maker_fills[i].order_id);
         for (auto i = first; i < withdrawn.size(); ++i) cancel_order(withdrawn[i]);
     }
     rest_order(order, order.leaves_qty, OrderStatus::ACKNOWLEDGED, true);

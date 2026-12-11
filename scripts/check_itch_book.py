@@ -90,9 +90,13 @@ def to_ticks(price_x10000, anomalies):
 
 
 def events(tape, symbol, book, stats):
-    """Yield (exchange_ns, msg_type, ref) after each message the replay turns into an event."""
+    """Yield (exchange_ns, msg_type, ref) of the last message of each replay event.
+
+    An event is every book message sharing one exchange timestamp.
+    """
     sym = symbol.encode().ljust(8)
     locate = None
+    pending = None
     pos, end = 0, len(tape)
     while pos < end:
         length = int.from_bytes(tape[pos:pos + 2], "big")
@@ -104,6 +108,9 @@ def events(tape, symbol, book, stats):
         if locate is None or int.from_bytes(body[1:3], "big") != locate or kind in (b"R", b"S", b"H"):
             continue
         ns = int.from_bytes(body[5:11], "big")
+        if pending and ns != pending[0]:
+            yield pending
+            pending = None
         stats["msg " + kind.decode()] += 1
         orders, an = book.orders, book.anomalies
         if kind in (b"A", b"F"):
@@ -147,7 +154,9 @@ def events(tape, symbol, book, stats):
             stats["P side " + side.decode()] += 1
         else:
             continue
-        yield ns, kind.decode(), ref
+        pending = ns, kind.decode(), ref
+    if pending:
+        yield pending
 
 
 def parse_top(field):

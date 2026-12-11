@@ -52,7 +52,10 @@ public:
                            uint64_t aggressor_trade_id = 0);
 
     // Historical book updates reproduce the tape even during locked markets.
-    void rest_displayed_order(const Order& order, std::vector<uint64_t>& withdrawn);
+    // Rests a historical add. Simulated quotes it locks or crosses fill first,
+    // reported as maker_fills; what is left of them is withdrawn.
+    void rest_displayed_order(const Order& order, std::vector<FillEvent>& maker_fills,
+                              std::vector<uint64_t>& withdrawn);
     void replay_execution(uint64_t id, int qty, uint64_t trade_id,
                           std::chrono::system_clock::time_point ts, std::vector<FillEvent>& maker_fills);
     void reduce_resting_quantity(uint64_t id, int qty);

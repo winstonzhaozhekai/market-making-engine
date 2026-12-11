@@ -98,6 +98,18 @@ public:
         });
     }
 
+    // Stock Trading Action ('H'): state 'T' trading, 'H' halted, 'P' paused.
+    void trading_action(std::uint16_t locate, std::uint64_t ts_ns, char state) {
+        write_framed(itch::message_length('H'), [&](std::uint8_t* p) {
+            std::memset(p, ' ', itch::message_length('H'));
+            p[0] = 'H';
+            itch::encode_header(p + 1, { locate, 0, ts_ns });
+            std::memcpy(p + 11, kSymbol, 8);
+            p[19] = static_cast<std::uint8_t>(state);
+            return itch::message_length('H');
+        });
+    }
+
     // Hidden ('P') trade. The side field is always 'B' on real tapes.
     void hidden_trade(std::uint16_t locate, std::uint64_t ts_ns,
                       std::uint32_t shares, std::uint32_t px_x10000) {
@@ -236,7 +248,9 @@ TEST(ItchReplay, HiddenHalfCentMidpointPrintUsesTickRule) {
     EXPECT_EQ(hidden_print_side(sim), Side::SELL);
 }
 
-TEST(ItchReplay, BookAndExecutionShareExchangeTime) {
+TEST(ItchReplay, MessagesSharingAnExchangeTimestampFormOneEvent) {
+    // One matching event (here an add and its execution; on real tapes every
+    // leg of a sweep) is one update: the strategy cannot react in between.
     constexpr std::int64_t ts_ns = 34'200'123'456'789;
     const auto ts = std::chrono::system_clock::time_point{
         std::chrono::duration_cast<std::chrono::system_clock::duration>(
@@ -245,16 +259,19 @@ TEST(ItchReplay, BookAndExecutionShareExchangeTime) {
     t.stock_directory(kLocate, kSym, 100);
     t.add_order(kLocate, ts_ns, 1, 'B', 10, kSym, 999900);
     t.executed(kLocate, ts_ns, 1, 1, 1);
+    t.add_order(kLocate, ts_ns + 1, 2, 'S', 10, kSym, 1000100);
 
     MarketSimulator sim(make_cfg(t.write_to_tempfile("ExchangeTime")));
-    const auto add = sim.generate_event();
-    const auto execution = sim.generate_event();
-    ASSERT_EQ(execution.trades.size(), 1u);
-    EXPECT_EQ(add.exchange_timestamp_ns, ts_ns);
-    EXPECT_EQ(execution.exchange_timestamp_ns, ts_ns);
-    EXPECT_EQ(add.timestamp, ts);
-    EXPECT_EQ(execution.timestamp, ts);
-    EXPECT_EQ(execution.trades.front().timestamp, ts);
+    const auto event = sim.generate_event();
+    ASSERT_EQ(event.trades.size(), 1u);
+    EXPECT_EQ(event.best_bid_size, 9);
+    EXPECT_EQ(event.exchange_timestamp_ns, ts_ns);
+    EXPECT_EQ(event.timestamp, ts);
+    EXPECT_EQ(event.trades.front().timestamp, ts);
+    const auto next = sim.generate_event();
+    EXPECT_EQ(next.exchange_timestamp_ns, ts_ns + 1);
+    EXPECT_EQ(next.best_ask_size, 10);
+    EXPECT_THROW(sim.generate_event(), std::out_of_range);
 }
 
 TEST(ItchReplay, ExecuteAmendsDownAndRemovesAtZero) {
@@ -409,7 +426,7 @@ Order make_mm_order(std::uint64_t local_id, Side s, Ticks px, int qty,
 }
 }  // namespace
 
-TEST(ItchReplayMm, PassiveAddPreservesRecordedExecutionWithOrWithoutMaker) {
+TEST(ItchReplayMm, CrossingAddFillsMakerAndPreservesRecordedExecution) {
     TapeBuilder tape;
     tape.stock_directory(kLocate, kSym, 0);
     tape.add_order(kLocate, 1, 1, 'B', 10, kSym, 999800);
@@ -426,11 +443,22 @@ TEST(ItchReplayMm, PassiveAddPreservesRecordedExecutionWithOrWithoutMaker) {
             ASSERT_EQ(sim.submit_order(make_mm_order(1, Side::BUY, 10000, 5, md.timestamp),
                                        OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
         }
+        // The sell at 99.99 would have traded with our 100.00 bid, at our price.
         const auto add = sim.generate_event();
-        if (with_maker) EXPECT_EQ(add.inactive_order_ids, std::vector<uint64_t>{kMmOrderTag | 1});
-        else EXPECT_TRUE(add.inactive_order_ids.empty());
+        EXPECT_TRUE(add.inactive_order_ids.empty());
         EXPECT_EQ(add.best_ask_price, 9999);
-        EXPECT_TRUE(add.mm_fills.empty());
+        if (with_maker) {
+            ASSERT_EQ(add.mm_fills.size(), 1u);
+            const auto& f = add.mm_fills.front();
+            EXPECT_EQ(f.order_id, kMmOrderTag | 1);
+            EXPECT_EQ(f.trade_id, kItchOrderTag | 3);
+            EXPECT_EQ(f.side, Side::BUY);
+            EXPECT_EQ(f.price, 10000);
+            EXPECT_EQ(f.fill_qty, 5);
+            EXPECT_EQ(f.leaves_qty, 0);
+        } else {
+            EXPECT_TRUE(add.mm_fills.empty());
+        }
         EXPECT_FALSE(sim.get_matching_engine().contains(kMmOrderTag | 1));
         const auto execution = sim.generate_event();
         ASSERT_EQ(execution.trades.size(), 1u);
@@ -473,11 +501,11 @@ TEST(ItchReplayMm, ExecutionDecrementsOnlyTheNamedHistoricalOrder) {
     EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 2), 3);
 }
 
-TEST(ItchReplayMm, ReplaceAtMakerAskWithdrawsOnlyCrossedQuotes) {
+TEST(ItchReplayMm, ReplaceCrossingMakerAsksFillsThemInPriceOrder) {
     TapeBuilder tape;
     tape.stock_directory(kLocate, kSym, 0);
     tape.add_order(kLocate, 1, 1, 'B', 10, kSym, 999800);
-    tape.replace(kLocate, 2, 1, 3, 12, 1000000);
+    tape.replace(kLocate, 2, 1, 3, 8, 1000000);
     tape.executed(kLocate, 3, 3, 7, 42);
     MarketSimulator sim(make_cfg(tape.write_to_tempfile("ReplaceAtAsk")));
     const auto md = sim.generate_event();
@@ -485,15 +513,51 @@ TEST(ItchReplayMm, ReplaceAtMakerAskWithdrawsOnlyCrossedQuotes) {
         ASSERT_EQ(sim.submit_order(make_mm_order(i + 1, Side::SELL, 9999 + i, 5, md.timestamp),
                                    OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
     }
+    // The 8-share bid at 100.00 takes 5 at 99.99, then 3 of the 5 at 100.00;
+    // the rest of that quote is withdrawn and the 100.01 ask is untouched.
     const auto replace = sim.generate_event();
-    EXPECT_EQ(replace.inactive_order_ids, (std::vector<uint64_t>{kMmOrderTag | 1, kMmOrderTag | 2}));
-    EXPECT_TRUE(replace.mm_fills.empty());
+    ASSERT_EQ(replace.mm_fills.size(), 2u);
+    EXPECT_EQ(replace.mm_fills[0].order_id, kMmOrderTag | 1);
+    EXPECT_EQ(replace.mm_fills[0].price, 9999);
+    EXPECT_EQ(replace.mm_fills[0].fill_qty, 5);
+    EXPECT_EQ(replace.mm_fills[0].leaves_qty, 0);
+    EXPECT_EQ(replace.mm_fills[1].order_id, kMmOrderTag | 2);
+    EXPECT_EQ(replace.mm_fills[1].price, 10000);
+    EXPECT_EQ(replace.mm_fills[1].fill_qty, 3);
+    EXPECT_EQ(replace.mm_fills[1].leaves_qty, 2);
+    EXPECT_EQ(replace.inactive_order_ids, std::vector<uint64_t>{kMmOrderTag | 2});
     EXPECT_EQ(replace.best_bid_price, 10000);
     EXPECT_EQ(replace.best_ask_price, 10001);
     const auto execution = sim.generate_event();
     ASSERT_EQ(execution.trades.size(), 1u);
     EXPECT_EQ(execution.trades.front().size, 7);
-    EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 3), 5);
+    EXPECT_TRUE(execution.mm_fills.empty());
+    EXPECT_EQ(sim.get_matching_engine().leaves_qty_of(kItchOrderTag | 3), 1);
+}
+
+TEST(ItchReplayMm, HaltPullsQuotesAndRejectsNewOnesUntilTradingResumes) {
+    TapeBuilder tape;
+    tape.stock_directory(kLocate, kSym, 0);
+    tape.add_order(kLocate, 1, 1, 'B', 10, kSym, 999800);
+    tape.trading_action(kLocate, 2, 'H');
+    tape.add_order(kLocate, 3, 2, 'S', 10, kSym, 999900);  // crosses our bid: no fill while halted
+    tape.trading_action(kLocate, 4, 'T');
+    tape.add_order(kLocate, 5, 3, 'S', 10, kSym, 1000500);
+    MarketSimulator sim(make_cfg(tape.write_to_tempfile("Halt")));
+    const auto md = sim.generate_event();
+    ASSERT_EQ(sim.submit_order(make_mm_order(1, Side::BUY, 9999, 5, md.timestamp),
+                               OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
+
+    const auto halted = sim.generate_event();
+    EXPECT_EQ(halted.inactive_order_ids, std::vector<uint64_t>{kMmOrderTag | 1});
+    EXPECT_TRUE(halted.mm_fills.empty());
+    EXPECT_EQ(sim.submit_order(make_mm_order(2, Side::BUY, 9990, 5, halted.timestamp),
+                               OrderType::POST_ONLY), OrderStatus::REJECTED);
+
+    const auto resumed = sim.generate_event();
+    EXPECT_EQ(resumed.exchange_timestamp_ns, 5);
+    EXPECT_EQ(sim.submit_order(make_mm_order(3, Side::BUY, 9990, 5, resumed.timestamp),
+                               OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
 }
 
 TEST(ItchReplayMm, MmJoiningAfterItchSitsBehindInFifo) {

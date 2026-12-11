@@ -469,6 +469,8 @@ void MarketSimulator::simulate_trade_activity(std::vector<Trade>& trades, std::v
 }
 
 OrderStatus MarketSimulator::submit_order(const Order& order, OrderType type) {
+    // shortcut: a halted symbol rejects quotes instead of queueing them for the reopening cross, upgrade when replay models crosses.
+    if (itch_ && itch_->halted()) return OrderStatus::REJECTED;
     if (!latency_) {
         return matching_engine.add_order(order, type).status;
     }
@@ -925,12 +927,16 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
                                        std::vector<uint64_t>& withdrawn) {
     auto& st = *itch_;
 
-    // Walk forward consuming non-matching / metadata messages until we
-    // produce one MD-event-worth of state change for the strategy.
+    // Walk forward consuming non-matching / metadata messages until we have
+    // applied every book message of one exchange timestamp: the strategy must
+    // not react between the legs of one sweep.
+    bool applied = false;
     while (true) {
         if (st.cursor >= st.tape.size()) {
+            if (applied) return;
             throw std::out_of_range("ItchReplay: tape exhausted");
         }
+        const std::size_t frame_start = st.cursor;
 
         mme::itch::TapeFrame frame{};
         std::size_t consumed = 0;
@@ -949,18 +955,22 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
         // (still-cheap) full decode.
         const auto hdr = mme::itch::decode_header(frame.payload);
 
-        // S/H/R don't affect the book; consume and continue silently.
+        // S/R don't affect the book; consume and continue silently.
         // (R was processed during init_itch_replay's pre-scan.)
-        if (type == 'S' || type == 'H' || type == 'R') {
+        if (type == 'S' || type == 'R') {
             continue;
         }
 
-        // Filter: only book-affecting messages for our symbol.
+        // Filter: only messages for our symbol.
         if (hdr.stock_locate != st.stock_locate_filter) {
             continue;
         }
 
         const auto exchange_ns = static_cast<std::int64_t>(hdr.timestamp_ns);
+        if (applied && exchange_ns != st.last_timestamp_ns) {
+            st.cursor = frame_start;  // first message of the next event
+            return;
+        }
         if (exchange_ns < st.last_timestamp_ns) {
             throw std::runtime_error("ItchReplay: exchange timestamp moved backwards");
         }
@@ -970,10 +980,34 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
                 std::chrono::nanoseconds{exchange_ns})};
         simulation_clock = ts;
 
+        if (type == 'H' || type == 'h') {
+            const bool was_halted = st.halted();
+            if (type == 'H') {
+                st.trading_halted = mme::itch::decode_stock_trading_action(frame.payload).trading_state != 'T';
+            } else if (frame.payload[18] == 'Q') {  // market code: Nasdaq
+                st.operational_halted = frame.payload[19] == 'H';
+            }
+            if (!was_halted && st.halted()) {
+                // shortcut: quotes are pulled at a halt instead of resting for the reopening cross, upgrade when replay models crosses.
+                const auto first = withdrawn.size();
+                for (const Side s : {Side::BUY, Side::SELL}) {
+                    for (std::size_t d = 0; d < matching_engine.num_levels(s); ++d) {
+                        for (std::size_t i = 0; i < matching_engine.orders_at_depth(s, d); ++i) {
+                            const auto id = matching_engine.order_id_at_queue_pos(s, d, i);
+                            if (!(id & kItchOrderTag)) withdrawn.push_back(id);
+                        }
+                    }
+                }
+                for (auto i = first; i < withdrawn.size(); ++i) matching_engine.cancel_order(withdrawn[i]);
+            }
+            continue;
+        }
+
         const auto display = [&](std::uint64_t ref, Side side, std::uint32_t price, std::uint32_t shares) {
             const Ticks px = itch_price_to_ticks(price);
             matching_engine.rest_displayed_order(Order(kItchOrderTag | ref, side, px,
-                                                       static_cast<int>(shares), ts), withdrawn);
+                                                       static_cast<int>(shares), ts),
+                                                 mm_fills, withdrawn);
         };
         const double units_per_tick = instrument_.tick_size * 10'000.0;
         // Remembers the direction of the last price change between tape prints.
@@ -989,7 +1023,7 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
             // The attributed add has the same order fields followed by the MPID.
             const auto m = mme::itch::decode_add_order(frame.payload);
             display(m.order_ref, m.side == 'B' ? Side::BUY : Side::SELL, m.price_x10000, m.shares);
-            return;
+            break;
         }
         case 'E': {
             const auto m = mme::itch::decode_order_executed(frame.payload);
@@ -1002,7 +1036,7 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
             matching_engine.replay_execution(id, qty, trade_id, ts, mm_fills);
             trades.push_back({aggressor, resting->price, qty, trade_id, ts});
             note_print(static_cast<double>(resting->price));
-            return;
+            break;
         }
         case 'C': {
             const auto m = mme::itch::decode_order_executed_with_price(frame.payload);
@@ -1017,19 +1051,19 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
                                   qty, kTradeIdTag | m.match_number, ts});
                 note_print(m.execution_price_x10000 / units_per_tick);
             }
-            return;
+            break;
         }
         case 'X': {
             const auto m = mme::itch::decode_order_cancel(frame.payload);
             const auto id = kItchOrderTag | m.order_ref;
             if (!matching_engine.contains(id)) continue;
             matching_engine.reduce_resting_quantity(id, static_cast<int>(m.canceled_shares));
-            return;
+            break;
         }
         case 'D': {
             const auto m = mme::itch::decode_order_delete(frame.payload);
             if (!matching_engine.cancel_order(kItchOrderTag | m.order_ref)) continue;
-            return;
+            break;
         }
         case 'U': {
             const auto m = mme::itch::decode_order_replace(frame.payload);
@@ -1038,7 +1072,7 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
             if (!resting) continue;
             matching_engine.cancel_order(id);
             display(m.new_order_ref, resting->side, m.new_price_x10000, m.new_shares);
-            return;
+            break;
         }
         case 'P': {
             // Hidden trade: no book change. Emit a Trade event so PnL /
@@ -1074,11 +1108,12 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
                 aggressor, itch_price_to_ticks(m.price_x10000),
                 static_cast<int>(m.shares), trade_id, ts
             });
-            return;
+            break;
         }
         default:
             // Unknown / fast-skipped types: keep scanning.
             continue;
         }
+        applied = true;
     }
 }

@@ -157,6 +157,9 @@ private:
         std::int64_t                                   last_timestamp_ns = 0;
         double                                         last_print_ticks = 0.0;   // Lee-Ready tick test
         Side                                           last_print_move = Side::BUY;
+        bool                                           trading_halted = false;      // 'H' state != 'T'
+        bool                                           operational_halted = false;  // 'h' on Nasdaq
+        bool halted() const { return trading_halted || operational_halted; }
     };
     std::optional<ItchReplayState> itch_;
 
@@ -179,11 +182,11 @@ private:
 
     // ---- M10 ITCH replay helpers ---------------------------------------
     void init_itch_replay();
-    // Advances the cursor to the next matching-symbol book-affecting
-    // message, applies it to the matching engine, and populates `trades`
-    // / `mm_fills` with the consequences. Throws std::out_of_range when
-    // the tape is exhausted (mirrors the SimulationMode::Replay
-    // contract).
+    // Applies the symbol's next book-affecting messages that share one exchange
+    // timestamp (one matching event, e.g. every leg of a sweep) to the matching
+    // engine, and populates `trades` / `mm_fills` with the consequences. Throws
+    // std::out_of_range when the tape is exhausted (mirrors the
+    // SimulationMode::Replay contract).
     void step_itch_replay(std::vector<Trade>& trades, std::vector<FillEvent>& mm_fills,
                           std::vector<uint64_t>& withdrawn);
     Ticks itch_price_to_ticks(std::uint32_t price_x10000) const;
