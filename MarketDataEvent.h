@@ -18,35 +18,37 @@ struct OrderLevel {
         : price(p), size(s), order_id(id), timestamp(ts) {}
 };
 
+// Scalars default to zero, so an event that was never filled in (a run
+// stopped before its first update) serializes as empty, not as garbage.
 struct Trade {
-    Side aggressor_side;
-    Ticks price;
-    int size;
-    uint64_t trade_id;
-    std::chrono::system_clock::time_point timestamp;
+    Side aggressor_side{};
+    Ticks price{};
+    int size{};
+    uint64_t trade_id{};
+    std::chrono::system_clock::time_point timestamp{};
 };
 
 struct PartialFillEvent {
-    uint64_t order_id;
-    Ticks price;
-    int filled_size;
-    int remaining_size;
-    std::chrono::system_clock::time_point timestamp;
+    uint64_t order_id{};
+    Ticks price{};
+    int filled_size{};
+    int remaining_size{};
+    std::chrono::system_clock::time_point timestamp{};
 };
 
 struct MarketDataEvent {
     std::string instrument;
-    Ticks best_bid_price;
-    Ticks best_ask_price;
-    int best_bid_size;
-    int best_ask_size;
+    Ticks best_bid_price{};
+    Ticks best_ask_price{};
+    int best_bid_size{};
+    int best_ask_size{};
     std::vector<OrderLevel> bid_levels;
     std::vector<OrderLevel> ask_levels;
     std::vector<Trade> trades;
     std::vector<PartialFillEvent> partial_fills;
     std::vector<FillEvent> mm_fills;
-    std::chrono::system_clock::time_point timestamp;
-    int64_t sequence_number;
+    std::chrono::system_clock::time_point timestamp{};
+    int64_t sequence_number{};
     // ITCH nanoseconds since midnight, including precision beyond system_clock.
     std::optional<std::int64_t> exchange_timestamp_ns{};
     // Delayed exchange rejects and passive quotes withdrawn during tape replay.

@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -42,7 +43,7 @@ public:
     // Per-record stack buffer cap. Typical MD events serialize to ~1.5 KiB
     // (5 levels × 2 sides + ≤10 trades + ≤10 partial fills + ≤10 mm fills).
     // 8 KiB leaves ample headroom and stays well within thread stack budget.
-    static constexpr std::size_t kRecordBufBytes = 8u * 1024u;
+    static constexpr std::size_t kRecordBufBytes = mme_log::kMaxRecordBytes;
 
     explicit SpscMdLogger(const std::string& path,
                           std::size_t ring_capacity = kDefaultCapacity)
@@ -60,7 +61,13 @@ public:
         stop_.store(true, std::memory_order_release);
         if (drain_.joinable()) drain_.join();
         flush_ring_to_file();
+        // The end record proves the capture is complete and says what was lost.
+        char buf[mme_log::framed_size(sizeof(uint64_t))];
+        char* w = mme_log::write_record_header(buf, mme_log::RecordType::RUN_END, sizeof(uint64_t));
+        mme_log::put<uint64_t>(w, drops());
+        out_.write(buf, sizeof(buf));
         out_.flush();
+        if (!out_) std::cerr << "SpscMdLogger: write failed; the capture is incomplete\n";
     }
 
     SpscMdLogger(const SpscMdLogger&) = delete;

@@ -122,7 +122,7 @@ Event log + replay:
 ./build/release/market_maker_simulator --mode replay --replay /tmp/mm.log --iterations 1000 --quiet
 ```
 
-Replay plays back the recorded run and must use the strategy that recorded it. It assumes zero latency: logs recorded with any non-zero latency, and latency flags passed in replay mode, are refused.
+Replay plays back the recorded run and must use the strategy that recorded it. It assumes zero latency: logs recorded with any non-zero latency, and latency flags passed in replay mode, are refused. A log ends with a record of how many events the recorder dropped; replay refuses a log that dropped any or lacks that record (an interrupted recording), and logs from older format versions. `--engine-log` may not name the replay input or the event log.
 
 Sweep feed latency (lognormal, 50 µs mean, 25 µs stddev) to see fill-rate degrade:
 

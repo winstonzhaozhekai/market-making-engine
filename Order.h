@@ -34,13 +34,13 @@ struct Order {
 };
 
 struct FillEvent {
-    uint64_t order_id;
-    uint64_t trade_id;
-    Side side;
-    Ticks price;
-    int fill_qty;
-    int leaves_qty;
-    std::chrono::system_clock::time_point timestamp;
+    uint64_t order_id{};
+    uint64_t trade_id{};
+    Side side{};
+    Ticks price{};
+    int fill_qty{};
+    int leaves_qty{};
+    std::chrono::system_clock::time_point timestamp{};
 };
 
 #endif // ORDER_H

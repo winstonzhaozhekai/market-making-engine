@@ -134,7 +134,7 @@ TEST(BinaryLogRoundTrip, WriteReadRewriteByteEqual) {
     std::remove(path_b.c_str());
 }
 
-TEST(BinaryLogRoundTrip, OversizedRejectionListDropsOneRecordAndRetainsNext) {
+TEST(BinaryLogRoundTrip, OversizedRejectionListDropsOneRecordAndReplayRefusesTheCapture) {
     const auto path = (std::filesystem::temp_directory_path() / "mme_md_inactive_ids.bin").string();
     MarketDataEvent ev{};
     {
@@ -149,7 +149,34 @@ TEST(BinaryLogRoundTrip, OversizedRejectionListDropsOneRecordAndRetainsNext) {
     const auto saved = reader.next();
     ASSERT_TRUE(saved);
     EXPECT_EQ(saved->inactive_order_ids, ev.inactive_order_ids);
-    EXPECT_FALSE(reader.next());
+    // The end record carries the drop: a replay of this capture would diverge.
+    EXPECT_THROW(reader.next(), std::runtime_error);
+    std::remove(path.c_str());
+}
+
+TEST(BinaryLogRoundTrip, TruncatedOrCorruptCaptureIsRejected) {
+    const auto path = (std::filesystem::temp_directory_path() / "mme_md_truncated.bin").string();
+    MarketDataEvent ev{};
+    ev.instrument = "TEST";
+    { SpscMdLogger logger(path); logger.log_event(ev); }
+    const auto bytes = read_file(path);
+    const auto write = [&](std::size_t n, auto patch) {
+        std::vector<char> b(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(n));
+        patch(b);
+        std::ofstream(path, std::ios::binary | std::ios::trunc)
+            .write(b.data(), static_cast<std::streamsize>(b.size()));
+    };
+    const auto read_all = [&] { MdLogReader r(path); while (r.next()) {} };
+    const std::size_t end_record = 4 + 1 + 8;
+
+    EXPECT_NO_THROW(read_all());
+    write(bytes.size() - end_record, [](auto&) {});      // recorder never finished
+    EXPECT_THROW(read_all(), std::runtime_error);
+    write(bytes.size() - end_record + 2, [](auto&) {});  // half a length word
+    EXPECT_THROW(read_all(), std::runtime_error);
+    // The instrument length claims more bytes than the record holds.
+    write(bytes.size(), [](auto& b) { b[16 + 5 + 40] = static_cast<char>(0xFF); });
+    EXPECT_THROW(read_all(), std::runtime_error);
     std::remove(path.c_str());
 }
 

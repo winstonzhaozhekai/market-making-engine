@@ -29,13 +29,15 @@
 namespace mme_log {
 
 constexpr uint32_t kMagic       = 0x4C454D4D;  // 'MMEL' little-endian
-constexpr uint16_t kVersion     = 1;
+constexpr uint16_t kVersion     = 2;  // 2: MD logs end with a RUN_END record
+constexpr std::size_t kMaxRecordBytes = 8u * 1024u;  // framed MD record cap
 constexpr uint16_t kEndianSig   = 0xCAFE;
 constexpr std::size_t kHeaderBytes = 16;
 
 enum class RecordType : uint8_t {
     MD_EVENT      = 0x01,
     RUN_META      = 0x02,
+    RUN_END       = 0x03,  // payload: u64 records dropped while recording
     FILL          = 0x10,
     SEQ_GAP       = 0x11,
     EMPTY_BOOK    = 0x12,

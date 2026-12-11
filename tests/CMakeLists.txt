@@ -33,6 +33,8 @@ mme_add_test(test_itch_parser)
 mme_add_test(test_itch_replay         mme_core)
 add_test(NAME ItchReplay.CsvReport
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test_itch_report.py $<TARGET_FILE:itch_replay>)
+add_test(NAME Cli.LogPathsCannotOverwriteInput
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_paths.sh $<TARGET_FILE:market_maker_simulator>)
 mme_add_test(test_backtest_metrics)
 mme_add_test(test_hdr_histogram)
 mme_add_test(test_queue_reactive_simulator mme_core)

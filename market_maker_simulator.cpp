@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -182,6 +183,16 @@ bool read_arg_value(int argc, char* argv[], int& i, std::string& out) {
 
 std::string strategy_name = "heuristic";
 std::string engine_log_path;
+
+// True when two paths name the same file, including through links or `..`.
+bool same_file(const std::string& a, const std::string& b) {
+    if (a.empty() || b.empty()) return false;
+    std::error_code ec_a, ec_b;
+    if (std::filesystem::equivalent(a, b, ec_a)) return true;
+    const auto ca = std::filesystem::weakly_canonical(a, ec_a);
+    const auto cb = std::filesystem::weakly_canonical(b, ec_b);
+    return !ec_a && !ec_b && ca == cb;
+}
 
 SimulationConfig parse_args(int argc, char* argv[]) {
     SimulationConfig config;
@@ -367,6 +378,12 @@ int main(int argc, char* argv[]) {
     }
     if (config.mode == SimulationMode::Simulate && !config.replay_log_path.empty()) {
         std::cerr << "--replay provided while mode is simulate; use --mode replay\n";
+        return 1;
+    }
+    // Writers truncate on open: one file must never be both input and output.
+    if (same_file(engine_log_path, config.replay_log_path) ||
+        same_file(engine_log_path, config.event_log_path)) {
+        std::cerr << "--engine-log must not name the same file as --replay or --event-log\n";
         return 1;
     }
 
