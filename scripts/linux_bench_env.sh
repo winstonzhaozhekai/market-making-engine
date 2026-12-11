@@ -20,11 +20,15 @@
 # core with BENCH_CPU=<n> when invoking bench_with_perf.sh /
 # bench_flamegraph.sh.
 #
+# `apply` saves the original values to $BENCH_ENV_STATE (default
+# /var/tmp/mme-bench-env.state) and `restore` writes exactly those back.
+#
 # This script only runs on Linux. `apply`/`restore` need root.
 
 set -euo pipefail
 
 ACTION="${1:-check}"
+STATE="${BENCH_ENV_STATE:-/var/tmp/mme-bench-env.state}"
 
 is_linux() { [[ "$(uname -s)" == "Linux" ]]; }
 need_root() { if [[ "$(id -u)" -ne 0 ]]; then echo "error: '$ACTION' needs root (use sudo)." >&2; exit 1; fi; }
@@ -42,6 +46,18 @@ write() { # writ(e) value path  — write only if readable/writable, warn otherw
 
 governors() { ls /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null; }
 
+# Every knob `apply` may change, so `restore` can put back what was there.
+knobs() {
+    governors || true
+    local p
+    for p in /sys/devices/system/cpu/intel_pstate/no_turbo /sys/devices/system/cpu/cpufreq/boost \
+             /proc/sys/kernel/randomize_va_space /proc/sys/kernel/perf_event_paranoid \
+             /proc/sys/kernel/kptr_restrict /proc/sys/kernel/nmi_watchdog; do
+        [[ -e "$p" ]] && echo "$p"
+    done
+    return 0
+}
+
 do_check() {
     echo "== CPU =="
     echo "  model: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //')"
@@ -58,6 +74,7 @@ do_check() {
     echo "== kernel =="
     echo "  randomize_va_space: $(cat /proc/sys/kernel/randomize_va_space 2>/dev/null || echo '?')"
     echo "  perf_event_paranoid: $(cat /proc/sys/kernel/perf_event_paranoid 2>/dev/null || echo '?')"
+    echo "  kptr_restrict: $(cat /proc/sys/kernel/kptr_restrict 2>/dev/null || echo '?')"
     echo "  nmi_watchdog: $(cat /proc/sys/kernel/nmi_watchdog 2>/dev/null || echo '?')"
     echo "== isolation (boot-time) =="
     if grep -q 'isolcpus=' /proc/cmdline; then
@@ -71,6 +88,11 @@ do_check() {
 do_apply() {
     need_root
     echo "== applying bench env =="
+    # Keep the first saved state: a second apply must not record bench values as originals.
+    if [[ ! -e "$STATE" ]]; then
+        local k; for k in $(knobs); do echo "$k $(cat "$k")"; done >"$STATE"
+        echo "  saved original values to $STATE"
+    fi
     if command -v cpupower >/dev/null 2>&1; then
         cpupower frequency-set --governor performance >/dev/null && echo "  cpupower governor=performance"
     else
@@ -94,7 +116,15 @@ do_apply() {
 
 do_restore() {
     need_root
-    echo "== restoring defaults =="
+    if [[ -e "$STATE" ]]; then
+        echo "== restoring saved values from $STATE =="
+        local path val
+        while read -r path val; do write "$val" "$path"; done <"$STATE"
+        rm -f "$STATE"
+        echo "done."
+        return
+    fi
+    echo "== no saved state; restoring typical defaults =="
     if command -v cpupower >/dev/null 2>&1; then
         cpupower frequency-set --governor ${RESTORE_GOV:-schedutil} >/dev/null 2>&1 \
             && echo "  governor=${RESTORE_GOV:-schedutil}" || echo "  governor restore skipped"
@@ -106,6 +136,7 @@ do_restore() {
     fi
     write 2 /proc/sys/kernel/randomize_va_space
     write 2 /proc/sys/kernel/perf_event_paranoid
+    write 1 /proc/sys/kernel/kptr_restrict
     write 1 /proc/sys/kernel/nmi_watchdog
     echo "done."
 }
@@ -114,6 +145,6 @@ case "$ACTION" in
     check)   do_check ;;
     apply)   do_apply ;;
     restore) do_restore ;;
-    -h|--help) sed -n '2,28p' "$0" ;;
+    -h|--help) sed -n '2,31p' "$0" ;;
     *) echo "unknown action: $ACTION (check|apply|restore)" >&2; exit 2 ;;
 esac
