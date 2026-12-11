@@ -170,6 +170,17 @@ TEST(StrategyBehavior, heuristic_skew_direction) {
     EXPECT_GT(D(d_short.ask_price), 100.0 + 0.01);
 }
 
+TEST(StrategyBehavior, heuristic_shrinks_only_the_side_adding_exposure) {
+    HeuristicStrategy strat;
+    const auto flat  = strat.compute_quotes(make_snap(100.0, 0, 1000).view());
+    const auto lng   = strat.compute_quotes(make_snap(100.0, 500, 1000).view());
+    const auto shrt  = strat.compute_quotes(make_snap(100.0, -500, 1000).view());
+    EXPECT_LT(lng.bid_size, flat.bid_size);
+    EXPECT_EQ(lng.ask_size, flat.ask_size);
+    EXPECT_EQ(shrt.bid_size, flat.bid_size);
+    EXPECT_LT(shrt.ask_size, flat.ask_size);
+}
+
 // ============================================================
 // A-S core tests (6)
 // ============================================================

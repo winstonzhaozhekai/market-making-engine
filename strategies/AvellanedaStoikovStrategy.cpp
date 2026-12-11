@@ -62,8 +62,8 @@ QuoteDecision AvellanedaStoikovStrategy::compute_quotes(const StrategySnapshot& 
 
     Instrument ins(snap.tick_size);
     QuoteDecision decision;
-    decision.bid_price = ins.to_ticks(bid_dollars);
-    decision.ask_price = ins.to_ticks(ask_dollars);
+    decision.bid_price = ins.to_bid_ticks(bid_dollars);
+    decision.ask_price = ins.to_ask_ticks(ask_dollars);
     decision.bid_size = bid_size;
     decision.ask_size = ask_size;
     decision.should_quote = true;

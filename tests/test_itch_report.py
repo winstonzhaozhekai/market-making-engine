@@ -53,8 +53,9 @@ def main(binary):
         as_summary = {r["metric"]: r["value"] for r in rows(as_result.stdout, "summary")}
         assert as_summary["strategy"] == "avellaneda-stoikov", as_summary
         # Two accepted posts. The execution leaves only our own bid at 99.99,
-        # which must not count as market depth, so no size amendment follows.
-        assert summary["quotes_posted"] == "2", summary
+        # which must not count as market depth: the external mid is 99.995 and
+        # bids round down, so the bid steps back to 99.98 (one amendment).
+        assert summary["quotes_posted"] == "3", summary
         assert summary["fills_count"] == "0", summary
         pnl = rows(result.stdout, "pnl_trace")
         assert [int(row["ts_ns"]) for row in pnl] == [
@@ -66,9 +67,9 @@ def main(binary):
             start + n * 100_000_000 for n in range(13)
         ], inv
 
-        # A deeper ITCH bid is executed while our better bid is first in line.
+        # A 5-share sell added at 99.98 trades with our 99.98 bid first.
         fill_ns = start + 1_234_567_891
-        path.write_bytes(tape + frame(b"E", fill_ns, struct.pack(">QIQ", 3, 5, 2)))
+        path.write_bytes(tape + frame(b"A", fill_ns, struct.pack(">QcI8sI", 5, b"S", 5, b"TEST    ", 999800)))
         result = report(binary, path)
         assert result.returncode == 0, result.stderr
         fills = rows(result.stdout, "fill_log")
@@ -76,9 +77,8 @@ def main(binary):
         summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
         assert summary["final_inventory"] == "5" and summary["fills_count"] == "1", summary
         assert abs(float(summary["fill_rate"]) - 1 / int(summary["quotes_posted"])) < 1e-12
-        # Bought 5 at 99.99 against a pre-trade external mid of 99.995
-        # (our own 99.99 bid excluded from the book).
-        assert abs(float(summary["edge_pretrade_dollars"]) - 0.025) < 1e-9, summary
+        # Bought 5 at 99.98 against a pre-trade external mid of 99.995.
+        assert abs(float(summary["edge_pretrade_dollars"]) - 0.075) < 1e-9, summary
         # The tape starts after 09:30 and ends before 16:00.
         assert float(summary["pnl_premarket"]) == 0 and float(summary["pnl_postmarket"]) == 0, summary
         assert float(summary["pnl_rth"]) == float(summary["final_total_pnl"]), summary

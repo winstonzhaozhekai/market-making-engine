@@ -29,6 +29,15 @@ struct Instrument {
         return static_cast<Ticks>(std::lround(price / tick_size));
     }
 
+    // Quotes round away from the market: a bid never rounds up, an ask never
+    // down. The epsilon absorbs binary error on prices that sit on the grid.
+    Ticks to_bid_ticks(double price) const {
+        return static_cast<Ticks>(std::floor(price / tick_size + 1e-9));
+    }
+    Ticks to_ask_ticks(double price) const {
+        return static_cast<Ticks>(std::ceil(price / tick_size - 1e-9));
+    }
+
     constexpr double to_price(Ticks t) const {
         return static_cast<double>(t) * tick_size;
     }

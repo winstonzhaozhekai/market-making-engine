@@ -21,14 +21,16 @@ public:
         double ask_dollars = snap.mid_price + base_spread / 2.0 + inv_skew;
 
         Instrument ins(snap.tick_size);
-        Ticks bid_price = ins.to_ticks(bid_dollars);
-        Ticks ask_price = ins.to_ticks(ask_dollars);
+        Ticks bid_price = ins.to_bid_ticks(bid_dollars);
+        Ticks ask_price = ins.to_ask_ticks(ask_dollars);
 
         int bid_depth = 0;
         if (!snap.bid_levels.empty()) {
             bid_depth = snap.bid_levels[0].size;
         }
-        double bid_inv_factor = 1.0 - std::abs(snap.position) / static_cast<double>(snap.max_position);
+        // Shrink only the side that adds exposure: bids when long, asks when short.
+        const double max_pos = static_cast<double>(snap.max_position);
+        double bid_inv_factor = 1.0 - std::max(0, snap.position) / max_pos;
         bid_inv_factor = std::max(0.1, bid_inv_factor);
         int bid_size = static_cast<int>(base_size * (1.0 + bid_depth * size_factor) * bid_inv_factor);
         bid_size = std::max(1, bid_size);
@@ -37,7 +39,7 @@ public:
         if (!snap.ask_levels.empty()) {
             ask_depth = snap.ask_levels[0].size;
         }
-        double ask_inv_factor = 1.0 - std::abs(snap.position) / static_cast<double>(snap.max_position);
+        double ask_inv_factor = 1.0 - std::max(0, -snap.position) / max_pos;
         ask_inv_factor = std::max(0.1, ask_inv_factor);
         int ask_size = static_cast<int>(base_size * (1.0 + ask_depth * size_factor) * ask_inv_factor);
         ask_size = std::max(1, ask_size);

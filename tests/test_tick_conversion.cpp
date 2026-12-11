@@ -30,6 +30,16 @@ TEST(TickConversion, snaps_off_grid_values_to_nearest) {
     EXPECT_EQ(ins.to_ticks(100.015), Ticks{10002});
 }
 
+TEST(TickConversion, quotes_round_away_from_the_market) {
+    const Instrument ins(0.01);
+    EXPECT_EQ(ins.to_bid_ticks(100.005), Ticks{10000});  // nearest would bid 100.01
+    EXPECT_EQ(ins.to_ask_ticks(100.005), Ticks{10001});
+    EXPECT_EQ(ins.to_bid_ticks(99.99), Ticks{9999});     // on-grid prices stay put
+    EXPECT_EQ(ins.to_ask_ticks(99.99), Ticks{9999});
+    EXPECT_EQ(ins.to_bid_ticks(0.1 + 0.2), Ticks{30});   // 0.30000000000000004
+    EXPECT_EQ(ins.to_ask_ticks(0.1 + 0.2), Ticks{30});
+}
+
 TEST(TickConversion, integer_arithmetic_preserves_equality) {
     Instrument ins(0.01);
     Ticks a = ins.to_ticks(100.10);
