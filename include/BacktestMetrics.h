@@ -81,6 +81,13 @@ public:
 
     void record_pnl(std::int64_t ts_ns, double pnl) {
         pnl_trace_.push_back({ts_ns, pnl});
+        record_equity(pnl);
+    }
+
+    // Every equity observation feeds the drawdown, not just the sparse trace.
+    void record_equity(double pnl) {
+        peak_pnl_ = std::max(peak_pnl_, pnl);
+        max_dd_   = std::max(max_dd_, peak_pnl_ - pnl);
     }
 
     void record_fill(std::int64_t ts_ns, Side side, double price, int qty) {
@@ -108,15 +115,7 @@ public:
 
     // Max drawdown over the PnL trace as recorded. Returns 0 if the
     // trace is empty or monotonically non-decreasing.
-    double max_drawdown() const {
-        double running_max = -std::numeric_limits<double>::infinity();
-        double max_dd      = 0.0;
-        for (const auto& s : pnl_trace_) {
-            running_max = std::max(running_max, s.pnl);
-            max_dd      = std::max(max_dd, running_max - s.pnl);
-        }
-        return max_dd;
-    }
+    double max_drawdown() const { return max_dd_; }
 
     // Annualized equity returns on the sample grid. A partial closing interval
     // remains in the PnL trace for reporting and drawdown.
@@ -180,6 +179,8 @@ private:
     std::int64_t sharpe_interval_ns_;
     double       annual_seconds_;
 
+    double peak_pnl_ = -std::numeric_limits<double>::infinity();
+    double max_dd_   = 0.0;
     std::vector<MidSample>    mid_trace_;
     std::vector<PnlSample>    pnl_trace_;
     std::vector<MmFillRecord> fills_;

@@ -203,6 +203,7 @@ int run_replay(const Args& args, StrategyT& strategy) {
         // Score against the tape's own book: raw md also shows our quotes.
         const double pre_trade_mid = mm.ex_self_mid();
         mm.on_market_data(md, simulator);
+        metrics.record_equity(mm.get_total_pnl());
         metrics.record_mid(event_clock_ns, mm.ex_self_mid());
         for (const auto& f : md.mm_fills) {
             const double px_dollars = simulator.instrument_meta().to_price(f.price);

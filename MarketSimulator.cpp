@@ -441,7 +441,7 @@ void MarketSimulator::simulate_trade_activity(std::vector<Trade>& trades, std::v
                 }
             }
 
-            uint64_t trade_id = kTradeIdTag | static_cast<uint64_t>(sequence_number + 1);
+            uint64_t trade_id = kTradeIdTag | ++trade_counter_;
             auto ts = current_time();
 
             trades.emplace_back(Trade{
@@ -705,7 +705,7 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
             // A limit order that crosses our quote trades with it, as on an
             // exchange; only our quotes can sit across the reference price.
             const uint64_t trade_id =
-                kTradeIdTag | static_cast<uint64_t>(sequence_number + 1);
+                kTradeIdTag | ++trade_counter_;
             const auto result =
                 matching_engine.add_order(std::move(o), OrderType::LIMIT, trade_id);
             int filled = 0;
@@ -746,7 +746,7 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
                 : bid_level_ticks(config.hlr.num_levels - 1); // sweep down to deepest bid
 
             const uint64_t trade_id =
-                kTradeIdTag | static_cast<uint64_t>(sequence_number + 1);
+                kTradeIdTag | ++trade_counter_;
             Order ioc(kTradeIdTag | trade_id, aggressor, ioc_px, ev.qty, step_ts);
 
             auto result = matching_engine.add_order(

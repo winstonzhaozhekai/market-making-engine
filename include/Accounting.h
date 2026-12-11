@@ -76,14 +76,14 @@ public:
         }
 
         // Closed-position invariant: when flat, both cost basis and unrealized
-        // PnL must be zero. Do NOT mark-to-market against the fill price here —
-        // that overwrites the externally-set mark with a value that has no
-        // economic meaning between fills, and corrupts unrealized PnL for any
-        // observer that reads accounting state between an `on_fill` and the
-        // next caller-driven `mark_to_market(mid)` call.
+        // PnL must be zero. Otherwise revalue what is left at the last external
+        // mark, never the fill price, so a snapshot taken right after a partial
+        // close does not keep the closed shares' unrealized PnL.
         if (position_ == 0) {
             cost_basis_ = 0.0;
             unrealized_pnl_ = 0.0;
+        } else if (mark_price_ > 0.0) {
+            mark_to_market(mark_price_);
         }
     }
 

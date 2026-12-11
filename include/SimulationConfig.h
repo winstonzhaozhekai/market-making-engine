@@ -121,6 +121,23 @@ inline std::string validate_simulation_config(const SimulationConfig& cfg) {
             return "initial_price must be finite and > 0";
         }
         if (cfg.lob_model == LobModel::QueueReactive) {
+            // Initialization indexes fixed arrays by level and divides by the sizes.
+            const auto& h = cfg.hlr;
+            if (h.num_levels < 1 || h.num_levels > mme::HLRConfig::kMaxLevels) {
+                return "QueueReactive num_levels must be in 1.." +
+                       std::to_string(mme::HLRConfig::kMaxLevels);
+            }
+            if (h.mean_limit_size <= 0 || h.mean_market_size <= 0) {
+                return "QueueReactive order sizes must be > 0";
+            }
+            const auto rate_ok = [](double r) { return std::isfinite(r) && r >= 0.0; };
+            if (!rate_ok(h.mu_per_unit_per_ns) || !rate_ok(h.theta_per_ns)) {
+                return "QueueReactive rates must be finite and >= 0";
+            }
+            for (int i = 0; i < h.num_levels; ++i) {
+                if (!rate_ok(h.lambda_per_ns[i])) return "QueueReactive rates must be finite and >= 0";
+                if (h.initial_queue[i] < 0) return "QueueReactive initial_queue must be >= 0";
+            }
             const Instrument ins(cfg.tick_size);
             if (ins.to_ticks(cfg.initial_price) <= cfg.hlr.num_levels) {
                 return "initial_price in ticks must exceed QueueReactive num_levels";

@@ -21,6 +21,7 @@ public:
     virtual void on_fill(const FillEvent& fill, const Instrument& ins,
                          int position, double cash,
                          double realized_pnl, double unrealized_pnl) = 0;
+    // missed < 0: a duplicate or out-of-order update was dropped.
     virtual void on_sequence_gap(int64_t missed) = 0;
     virtual void on_empty_book() = 0;
     virtual void on_amend_rejected(uint64_t order_id) = 0;
@@ -51,6 +52,10 @@ public:
                   << " unrealized=" << unrealized_pnl << "\n";
     }
     void on_sequence_gap(int64_t missed) override {
+        if (missed < 0) {
+            std::cout << "WARNING: Dropped a duplicate or out-of-order event\n";
+            return;
+        }
         std::cout << "WARNING: Sequence gap detected. Missed "
                   << missed << " events\n";
     }

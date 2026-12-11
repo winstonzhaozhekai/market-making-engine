@@ -65,6 +65,10 @@ public:
     void on_market_data(const MarketDataEvent& md, MarketSimulator& simulator) {
         if (last_processed_sequence_ == 0) {
             simulator.bind_strategy(strategy_->name());
+        } else if (md.sequence_number <= last_processed_sequence_) {
+            // A redelivered or out-of-order update: its fills are already booked.
+            logger_->on_sequence_gap(md.sequence_number - last_processed_sequence_ - 1);
+            return;
         } else if (md.sequence_number != last_processed_sequence_ + 1) {
             logger_->on_sequence_gap(md.sequence_number - last_processed_sequence_ - 1);
         }
@@ -338,6 +342,7 @@ private:
         if (slot && slot->status == OrderStatus::PENDING_CANCEL) return;
 
         if (!slot) {
+            if (!risk_manager_.has_quote_budget(ts)) return;
             uint64_t id = generate_order_id();
             Order order(id, side, price, qty, ts);
             if (simulator.submit_order(order, OrderType::POST_ONLY) == OrderStatus::ACKNOWLEDGED) {
@@ -354,6 +359,10 @@ private:
             return;
         }
 
+        if (!risk_manager_.has_quote_budget(ts)) {
+            cancel_side(side, simulator, ts);  // never leave the stale quote resting
+            return;
+        }
         // The replace carries a new total: shares reported filled count toward it.
         const int total = slot->original_qty - slot->leaves_qty + qty;
         if (simulator.amend_order(slot->order_id, price, total, ts)) {

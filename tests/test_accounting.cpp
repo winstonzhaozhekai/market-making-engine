@@ -59,6 +59,16 @@ TEST(Accounting, test_partial_close) {
     EXPECT_NEAR(acct.unrealized_pnl(), 18.0, EPS);
 }
 
+TEST(Accounting, partial_close_revalues_the_rest_at_the_last_mark) {
+    // Buy 10 at 100, mark 110, sell 5 at 110: the 5 left carry $50, not $100.
+    Accounting acct(100000.0);
+    acct.on_fill(Side::BUY, T(100.0), 10, true);
+    acct.mark_to_market(110.0);
+    acct.on_fill(Side::SELL, T(110.0), 5, true);
+    EXPECT_NEAR(acct.realized_pnl(), 50.0, EPS);
+    EXPECT_NEAR(acct.unrealized_pnl(), 50.0, EPS);
+}
+
 TEST(Accounting, test_position_flip) {
     Accounting acct(100000.0);
     acct.on_fill(Side::BUY, T(50.0), 10, true);

@@ -425,3 +425,34 @@ TEST(MMQuoteAmend, colliding_quotes_split_and_transient_lock_pulls_without_coold
 }
 
 } // namespace
+
+TEST(MMQuoteAmend, redelivered_update_does_not_book_its_fill_twice) {
+    Fixture f;
+    const Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+    f.stub->next = quote(bp, ap, 5, 5);
+    f.mm->on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    const auto ask_id = f.engine().order_id_at_queue_pos(Side::SELL, 0, 0);
+
+    auto md = make_md(bp, ap, 2, 2'000'000);
+    md.mm_fills.push_back({ask_id, 1, Side::SELL, ap, 5, 0, md.timestamp});
+    f.mm->on_market_data(md, *f.sim);
+    ASSERT_EQ(f.mm->get_inventory(), -5);
+
+    f.mm->on_market_data(md, *f.sim);                                   // duplicate
+    f.mm->on_market_data(make_md(bp, ap, 1, 3'000'000), *f.sim);        // backward
+    EXPECT_EQ(f.mm->get_inventory(), -5);
+    EXPECT_EQ(f.mm->get_total_fills(), 1);
+}
+
+TEST(MMQuoteAmend, quote_rate_limit_holds_within_one_update) {
+    // Risk runs once per update, before both quotes go out: with a budget of
+    // one quote per second, only one of the two may be sent.
+    Fixture f;
+    RiskConfig risk;
+    risk.max_quotes_per_second = 1;
+    auto owned = std::make_unique<StubStrategy>();
+    owned->next = quote(f.ins.to_ticks(99.95), f.ins.to_ticks(100.05), 5, 5);
+    MarketMaker mm(f.ins, risk, std::move(owned), std::make_unique<NullLogger>());
+    mm.on_market_data(make_md(f.ins.to_ticks(99.95), f.ins.to_ticks(100.05), 1, 1'000'000), *f.sim);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY) + f.engine().num_orders(Side::SELL), 1u);
+}

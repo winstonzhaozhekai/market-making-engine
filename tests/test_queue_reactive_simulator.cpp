@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <stdexcept>
 #include <unordered_set>
 #include <vector>
 
@@ -292,4 +293,40 @@ TEST(QueueReactiveSimulator, AddsCrossingOurQuoteTradeWithItInsteadOfCountingAsD
     }
     EXPECT_GT(absorbed, 0);
     EXPECT_LE(buy_sweeps, 3);
+}
+
+TEST(QueueReactiveSimulator, EveryAggressorGetsItsOwnTradeId) {
+    // One update can carry several aggressors (both sides at seed 42 event
+    // 9,071); ids came from the update's sequence number and collided.
+    for (const auto lob : {LobModel::Legacy, LobModel::QueueReactive}) {
+        SimulationConfig cfg;
+        cfg.quiet = true;
+        cfg.lob_model = lob;
+        MarketSimulator sim(cfg);
+        std::unordered_set<uint64_t> ids;
+        std::size_t trades = 0;
+        for (int i = 0; i < 20'000; ++i) {
+            for (const auto& t : sim.generate_event().trades) {
+                ++trades;
+                EXPECT_TRUE(ids.insert(t.trade_id).second) << "event " << i;
+            }
+        }
+        EXPECT_GT(trades, 100u);
+    }
+}
+
+TEST(QueueReactiveSimulator, ConfigWithUnsafeDimensionsIsRejected) {
+    // Six levels would index past the five-level arrays; a zero order size
+    // divides by zero while seeding the book.
+    auto cfg = qr_base_config();
+    cfg.hlr.num_levels = mme::HLRConfig::kMaxLevels + 1;
+    EXPECT_FALSE(validate_simulation_config(cfg).empty());
+    EXPECT_THROW(MarketSimulator{cfg}, std::invalid_argument);
+    cfg = qr_base_config();
+    cfg.hlr.mean_limit_size = 0;
+    EXPECT_THROW(MarketSimulator{cfg}, std::invalid_argument);
+    cfg = qr_base_config();
+    cfg.hlr.initial_queue[0] = -5;
+    EXPECT_THROW(MarketSimulator{cfg}, std::invalid_argument);
+    EXPECT_TRUE(validate_simulation_config(qr_base_config()).empty());
 }

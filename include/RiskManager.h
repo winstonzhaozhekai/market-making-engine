@@ -60,6 +60,8 @@ public:
     void reset_kill_switch();
 
     void record_quote(std::chrono::system_clock::time_point ts);
+    // Pre-trade throttle: whether one more quote message stays within the rate limit.
+    bool has_quote_budget(std::chrono::system_clock::time_point now);
     std::size_t quotes_posted() const { return quotes_posted_; }
     void record_cancel(std::chrono::system_clock::time_point ts);
 
@@ -96,6 +98,7 @@ private:
     RiskRuleResult eval_max_notional_exposure(const Accounting& acct, double mark_price);
     RiskRuleResult eval_max_drawdown(const Accounting& acct);
     RiskRuleResult eval_max_quote_rate(std::chrono::system_clock::time_point now);
+    void expire_quotes(std::chrono::system_clock::time_point now);
     RiskRuleResult eval_max_cancel_rate(std::chrono::system_clock::time_point now);
     RiskRuleResult eval_stale_market_data(std::chrono::system_clock::time_point md_ts);
     RiskRuleResult eval_max_quote_spread(Ticks best_bid, Ticks best_ask);

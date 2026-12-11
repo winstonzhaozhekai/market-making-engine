@@ -58,6 +58,7 @@ private:
     std::mt19937 rng;
     int64_t sequence_number;
     uint64_t sim_order_counter_ = 0;
+    uint64_t trade_counter_ = 0;  // one trade id per aggressor
     std::chrono::system_clock::time_point simulation_clock;
     std::unique_ptr<SpscMdLogger> event_logger_;
     std::vector<MarketDataEvent> replay_events;

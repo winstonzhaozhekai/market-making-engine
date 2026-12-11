@@ -25,7 +25,7 @@ RiskManager::RiskManager(Instrument instrument, const RiskConfig& cfg)
 }
 
 RiskState RiskManager::classify(double ratio) const {
-    if (ratio >= 1.0) return RiskState::Breached;
+    if (!(ratio < 1.0)) return RiskState::Breached;  // NaN fails closed
     if (ratio >= config_.warning_threshold_pct) return RiskState::Warning;
     return RiskState::Normal;
 }
@@ -63,13 +63,23 @@ RiskRuleResult RiskManager::eval_max_drawdown(const Accounting& acct) {
     return {RiskRuleId::MaxDrawdown, level, drawdown_, limit, "drawdown"};
 }
 
-RiskRuleResult RiskManager::eval_max_quote_rate(std::chrono::system_clock::time_point now) {
+void RiskManager::expire_quotes(std::chrono::system_clock::time_point now) {
     auto window = std::chrono::duration<double>(config_.rate_window_seconds);
     auto cutoff = now - std::chrono::duration_cast<std::chrono::system_clock::duration>(window);
 
     while (!quote_timestamps_.empty() && quote_timestamps_.front() < cutoff) {
         quote_timestamps_.pop_front();
     }
+}
+
+bool RiskManager::has_quote_budget(std::chrono::system_clock::time_point now) {
+    expire_quotes(now);
+    return static_cast<double>(quote_timestamps_.size() + 1) <=
+           config_.max_quotes_per_second * config_.rate_window_seconds;
+}
+
+RiskRuleResult RiskManager::eval_max_quote_rate(std::chrono::system_clock::time_point now) {
+    expire_quotes(now);
 
     double current = static_cast<double>(quote_timestamps_.size()) / config_.rate_window_seconds;
     double limit = config_.max_quotes_per_second;
@@ -128,10 +138,7 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
 
 RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price,
                                 Ticks best_bid, Ticks best_ask, bool include_spread) {
-    if (state_ == RiskState::KillSwitch) {
-        return state_;
-    }
-
+    // Rules run even while killed, so a reset judges current results.
     last_results_.clear();
     last_results_.push_back(eval_max_net_position(acct));
     last_results_.push_back(eval_max_notional_exposure(acct, mark_price));
@@ -141,6 +148,9 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
     last_results_.push_back(eval_stale_market_data(md.timestamp));
     if (include_spread) {
         last_results_.push_back(eval_max_quote_spread(best_bid, best_ask));
+    }
+    if (state_ == RiskState::KillSwitch) {
+        return state_;
     }
 
     // Aggregate: worst state across all rules

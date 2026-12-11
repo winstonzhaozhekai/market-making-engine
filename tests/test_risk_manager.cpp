@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <chrono>
+#include <limits>
 #include "include/RiskManager.h"
 #include "include/Instrument.h"
 
@@ -421,3 +422,27 @@ TEST(RiskManager, test_is_quoting_allowed_integration) {
 }
 
 }  // namespace
+
+TEST(RiskManager, kill_switch_reset_judges_rules_evaluated_while_killed) {
+    RiskConfig cfg;
+    cfg.max_net_position = 1000;
+    RiskManager rm(cfg);
+    Accounting acct(1'000'000.0);
+    rm.evaluate(acct, make_md(100.0, 100.10, base_time()), 100.05);
+    rm.engage_kill_switch();
+    acct.on_fill(Side::BUY, T(100.0), 1001, true);  // in-flight fill lands while killed
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.10, offset_ms(1), 2), 100.05),
+              RiskState::KillSwitch);
+    rm.reset_kill_switch();
+    EXPECT_EQ(rm.current_state(), RiskState::Breached);
+    EXPECT_FALSE(rm.is_quoting_allowed());
+}
+
+TEST(RiskManager, nan_input_fails_closed) {
+    RiskManager rm;
+    Accounting acct(100000.0);
+    acct.on_fill(Side::BUY, T(100.0), 10, true);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.10, base_time()),
+                          std::numeric_limits<double>::quiet_NaN()),
+              RiskState::Breached);
+}

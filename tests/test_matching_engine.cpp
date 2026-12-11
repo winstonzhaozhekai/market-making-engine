@@ -327,3 +327,17 @@ TEST(MatchingEngine, amend_quantity_is_the_new_total_so_executed_shares_count) {
 }
 
 }  // namespace
+
+namespace {
+TEST(MatchingEngine, reused_live_id_is_rejected_before_it_can_trade) {
+    MatchingEngine engine;
+    post(engine, 1, Side::BUY, T(100.0), 10, make_ts(1));
+    post(engine, 2, Side::SELL, T(101.0), 10, make_ts(2));
+
+    const auto r = limit(engine, 1, 7, Side::SELL, T(100.0), 3, make_ts(3));
+    EXPECT_EQ(r.status, OrderStatus::REJECTED);
+    EXPECT_TRUE(r.fills.empty());
+    EXPECT_EQ(engine.leaves_qty_of(1), 10);
+    EXPECT_EQ(engine.best_price(Side::BUY), T(100.0));
+}
+}  // namespace

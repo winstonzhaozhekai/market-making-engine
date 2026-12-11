@@ -32,10 +32,10 @@ cmake --preset release && cmake --build --preset release
   - max net position
   - max notional exposure
   - max drawdown + high-water mark
-  - max quote and cancel rates
+  - max quote and cancel rates (each quote message is checked against the remaining budget before it is sent)
   - stale market data guard
   - max spread guard
-  - cooldown-based recovery and kill-switch state
+  - cooldown-based recovery and kill-switch state (rules keep evaluating while killed, so a reset judges current results; a NaN input counts as a breach)
 - Strategy interface with:
   - `heuristic` strategy
   - `avellaneda-stoikov` strategy with rolling volatility + OFI estimators, inventory-aware reservation price, dynamic spread, optional toxic-flow pullback

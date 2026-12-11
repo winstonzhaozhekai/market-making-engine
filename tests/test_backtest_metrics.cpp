@@ -27,6 +27,16 @@ TEST(BacktestMetrics, DrawdownPeakToTrough) {
     EXPECT_DOUBLE_EQ(m.max_drawdown(), 15.0);
 }
 
+TEST(BacktestMetrics, DrawdownSeesEquityBetweenTraceSamples) {
+    // A dip and recovery between one-second samples is still a drawdown.
+    BacktestMetrics m;
+    m.record_pnl(0, 20.0);
+    m.record_equity(12.0);
+    m.record_equity(21.0);
+    m.record_pnl(1'000'000'000, 21.0);
+    EXPECT_DOUBLE_EQ(m.max_drawdown(), 8.0);
+}
+
 TEST(BacktestMetrics, DrawdownEmptyTraceIsZero) {
     BacktestMetrics m;
     EXPECT_DOUBLE_EQ(m.max_drawdown(), 0.0);

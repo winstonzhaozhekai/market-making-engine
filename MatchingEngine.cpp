@@ -170,7 +170,8 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
                                        uint64_t aggressor_trade_id) {
     SubmitResult result{OrderStatus::REJECTED, {}};
 
-    if (order.leaves_qty <= 0 || order.price <= 0) {
+    // A live id is rejected before matching, so a reused id cannot trade.
+    if (order.leaves_qty <= 0 || order.price <= 0 || lookup_.count(order.order_id)) {
         return result;
     }
 
@@ -178,7 +179,6 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
 
     if (type == OrderType::POST_ONLY) {
         if (marketable)                      return result;  // REJECTED
-        if (lookup_.count(order.order_id))   return result;  // duplicate id
 
         result.status = OrderStatus::ACKNOWLEDGED;
         rest_order(order, order.leaves_qty, result.status, false);
