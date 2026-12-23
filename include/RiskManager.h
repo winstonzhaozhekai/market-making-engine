@@ -35,6 +35,7 @@ struct RiskConfig {
     double max_quotes_per_second = 10000.0;
     double max_cancels_per_second = 10000.0;
     double rate_window_seconds = 1.0;
+    // Judged when the next update arrives, so quotes stay live during the gap itself.
     double max_stale_data_ms = 5000.0;
     double warning_threshold_pct = 0.80;
     double cooldown_seconds = 5.0;

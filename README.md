@@ -33,7 +33,7 @@ cmake --preset release && cmake --build --preset release
   - max notional exposure
   - max drawdown + high-water mark
   - max quote and cancel rates (each quote message is checked against the remaining budget before it is sent)
-  - stale market data guard
+  - stale market data guard (judged when the next update arrives; off in ITCH replay, where a gap is just a quiet market)
   - max spread guard
   - cooldown-based recovery and kill-switch state (rules keep evaluating while killed, so a reset judges current results; a NaN input counts as a breach)
 - Strategy interface with:

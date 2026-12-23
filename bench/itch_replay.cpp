@@ -154,6 +154,8 @@ int run_replay(const Args& args, StrategyT& strategy) {
 
     NullLogger logger;
     RiskConfig risk_cfg;
+    // A recorded tape cannot go stale: a long gap is a quiet market.
+    risk_cfg.max_stale_data_ms = std::numeric_limits<double>::infinity();
     mme::MarketMakerT<StrategyT, NullLogger> mm(
         simulator.instrument_meta(), risk_cfg, &strategy, &logger);
 

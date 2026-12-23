@@ -83,6 +83,15 @@ def main(binary):
         assert float(summary["pnl_premarket"]) == 0 and float(summary["pnl_postmarket"]) == 0, summary
         assert float(summary["pnl_rth"]) == float(summary["final_total_pnl"]), summary
 
+        # A quiet market is not stale data: after 10 s of silence the bid is
+        # still there to be hit by the next sell.
+        quiet_ns = start + 11_200_000_000
+        path.write_bytes(tape + add(quiet_ns, 6, b"B", 999700) + frame(
+            b"A", quiet_ns + 100_000_000, struct.pack(">QcI8sI", 7, b"S", 5, b"TEST    ", 999800)))
+        result = report(binary, path)
+        assert result.returncode == 0, result.stderr
+        assert len(rows(result.stdout, "fill_log")) == 1, result.stdout
+
         for bad_end in (b"\x00", add(start - 1, 5, b"B", 999700)):
             path.write_bytes(tape + bad_end)
             result = report(binary, path)
