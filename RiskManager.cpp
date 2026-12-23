@@ -85,6 +85,11 @@ RiskRuleResult RiskManager::eval_max_quote_rate(std::chrono::system_clock::time_
     double limit = config_.max_quotes_per_second;
     double ratio = current / limit;
     RiskState level = classify(ratio);
+    // Spending the whole budget is what has_quote_budget allows, so it is not a breach.
+    if (level == RiskState::Breached &&
+        static_cast<double>(quote_timestamps_.size()) <= limit * config_.rate_window_seconds) {
+        level = RiskState::Warning;
+    }
     return {RiskRuleId::MaxQuoteRate, level, current, limit, "quote_rate"};
 }
 

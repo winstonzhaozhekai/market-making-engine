@@ -128,9 +128,15 @@ TEST(RiskManager, test_max_quote_rate_breached) {
     RiskManager rm(cfg);
     Accounting acct(100000.0);
     auto ts = base_time();
-    for (int i = 0; i < 5; ++i)
-        rm.record_quote(ts);
     auto md = make_md(100.0, 100.10, ts);
+    for (int i = 0; i < 5; ++i) {
+        EXPECT_TRUE(rm.has_quote_budget(ts));
+        rm.record_quote(ts);
+    }
+    // Spending the whole budget is allowed; only exceeding it is a breach.
+    EXPECT_FALSE(rm.has_quote_budget(ts));
+    EXPECT_EQ(rm.evaluate(acct, md, 100.05), RiskState::Warning);
+    rm.record_quote(ts);
     EXPECT_EQ(rm.evaluate(acct, md, 100.05), RiskState::Breached);
 }
 
