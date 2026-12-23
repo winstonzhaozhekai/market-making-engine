@@ -58,12 +58,12 @@ SimulationConfig realism_config(std::int64_t feed_mean_ns = 0) {
     return cfg;
 }
 
-double mean(const std::vector<int>& xs) {
+double mean(const auto& xs) {
     return std::accumulate(xs.begin(), xs.end(), 0.0) / xs.size();
 }
-double stddev(const std::vector<int>& xs, double m) {
+double stddev(const std::vector<std::int64_t>& xs, double m) {
     double sq = 0.0;
-    for (int x : xs) sq += (x - m) * (x - m);
+    for (auto x : xs) sq += (x - m) * (x - m);
     return std::sqrt(sq / xs.size());
 }
 
@@ -128,7 +128,7 @@ TEST(LobRealism, TopOfBookQueueDepthVariesNotDecoration) {
     cfg.iterations = 50'000;
     MarketSimulator sim(cfg);
 
-    std::vector<int> bid_sizes;
+    std::vector<std::int64_t> bid_sizes;
     bid_sizes.reserve(cfg.iterations);
     for (int i = 0; i < cfg.iterations; ++i) {
         auto md = sim.generate_event();

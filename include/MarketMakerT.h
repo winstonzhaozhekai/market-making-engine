@@ -254,7 +254,7 @@ private:
         const auto& own = active_orders_[side_index(side)];
         out.clear();
         for (const auto& level : levels) {
-            const int size = (own && level.order_id == own->order_id)
+            const auto size = (own && level.order_id == own->order_id)
                 ? level.size - std::max(0, own->leaves_qty)
                 : level.size;
             if (size <= 0) continue;

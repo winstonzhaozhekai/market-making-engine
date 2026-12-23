@@ -4,6 +4,7 @@
 #include "Strategy.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 class HeuristicStrategy final : public Strategy {
 public:
@@ -24,31 +25,24 @@ public:
         Ticks bid_price = ins.to_bid_ticks(bid_dollars);
         Ticks ask_price = ins.to_ask_ticks(ask_dollars);
 
-        int bid_depth = 0;
-        if (!snap.bid_levels.empty()) {
-            bid_depth = snap.bid_levels[0].size;
-        }
+        // Aggregate depth can exceed the range of an individual order.
+        const auto quote_size = [&](const auto& levels, double inv_factor) {
+            const auto depth = levels.empty() ? 0 : levels.front().size;
+            const double size = base_size * (1.0 + depth * size_factor) * inv_factor;
+            return static_cast<int>(std::clamp(size, 1.0, static_cast<double>(std::numeric_limits<int>::max())));
+        };
         // Shrink only the side that adds exposure: bids when long, asks when short.
         const double max_pos = static_cast<double>(snap.max_position);
         double bid_inv_factor = 1.0 - std::max(0, snap.position) / max_pos;
         bid_inv_factor = std::max(0.1, bid_inv_factor);
-        int bid_size = static_cast<int>(base_size * (1.0 + bid_depth * size_factor) * bid_inv_factor);
-        bid_size = std::max(1, bid_size);
-
-        int ask_depth = 0;
-        if (!snap.ask_levels.empty()) {
-            ask_depth = snap.ask_levels[0].size;
-        }
         double ask_inv_factor = 1.0 - std::max(0, -snap.position) / max_pos;
         ask_inv_factor = std::max(0.1, ask_inv_factor);
-        int ask_size = static_cast<int>(base_size * (1.0 + ask_depth * size_factor) * ask_inv_factor);
-        ask_size = std::max(1, ask_size);
 
         QuoteDecision decision;
         decision.bid_price = bid_price;
         decision.ask_price = ask_price;
-        decision.bid_size = bid_size;
-        decision.ask_size = ask_size;
+        decision.bid_size = quote_size(snap.bid_levels, bid_inv_factor);
+        decision.ask_size = quote_size(snap.ask_levels, ask_inv_factor);
         decision.should_quote = true;
         return decision;
     }

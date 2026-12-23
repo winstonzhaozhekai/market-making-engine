@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <vector>
 #include "include/Instrument.h"
 #include "include/Strategy.h"
@@ -152,6 +153,17 @@ TEST(StrategyBehavior, heuristic_output_matches_old_logic) {
     EXPECT_NEAR(D(d.bid_price), 100.0 - 0.01, 1e-4);
     EXPECT_NEAR(D(d.ask_price), 100.0 + 0.01, 1e-4);
     EXPECT_TRUE(d.should_quote);
+}
+
+TEST(StrategyBehavior, heuristic_uses_wide_depth_and_bounds_individual_quotes) {
+    HeuristicStrategy strategy;
+    auto b = make_snap(100.0);
+    constexpr int max_qty = std::numeric_limits<int>::max();
+    b.bid_levels.front().size = std::int64_t{max_qty} + 1;
+    b.ask_levels.front().size = std::int64_t{max_qty} * 3;
+    const auto decision = strategy.compute_quotes(b.view());
+    EXPECT_EQ(decision.bid_size, (std::int64_t{max_qty} + 1) / 2 + 5);
+    EXPECT_EQ(decision.ask_size, max_qty);
 }
 
 TEST(StrategyBehavior, heuristic_skew_direction) {

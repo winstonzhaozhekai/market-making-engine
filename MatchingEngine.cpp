@@ -2,8 +2,15 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <utility>
+
+namespace {
+bool valid_quantities(int original, int leaves) {
+    return leaves > 0 && leaves <= original;
+}
+} // namespace
 
 void MatchingEngine::Level::push_back(OrderNode* n) {
     n->prev = tail;
@@ -53,6 +60,20 @@ bool MatchingEngine::would_cross(Side incoming_side, Ticks price) const {
         return !asks_.empty() && price >= asks_.begin()->first;
     }
     return !bids_.empty() && price <= bids_.begin()->first;
+}
+
+bool MatchingEngine::can_increase_depth(Side side, Ticks price, int increase) const {
+    constexpr auto max_depth = std::numeric_limits<std::int64_t>::max();
+    // Even a book of maximum-sized orders fits below this count. Avoid a
+    // second price lookup on the normal path.
+    if (increase <= 0 || lookup_.size() < max_depth / std::numeric_limits<int>::max()) {
+        return true;
+    }
+    const auto fits = [&](const auto& book) {
+        const auto it = book.find(price);
+        return it == book.end() || it->second.total_qty <= max_depth - increase;
+    };
+    return side == Side::BUY ? fits(bids_) : fits(asks_);
 }
 
 void MatchingEngine::rest_order(const Order& order, int remaining, OrderStatus status, bool historical) {
@@ -171,7 +192,9 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
     SubmitResult result{OrderStatus::REJECTED, {}};
 
     // A live id is rejected before matching, so a reused id cannot trade.
-    if (order.leaves_qty <= 0 || order.price <= 0 || lookup_.count(order.order_id)) {
+    if (!valid_quantities(order.original_qty, order.leaves_qty) ||
+        order.price <= 0 || contains(order.order_id) ||
+        (type != OrderType::IOC && !can_increase_depth(order.side, order.price, order.leaves_qty))) {
         return result;
     }
 
@@ -218,7 +241,9 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
 
 void MatchingEngine::rest_displayed_order(const Order& order, std::vector<FillEvent>& maker_fills,
                                           std::vector<uint64_t>& withdrawn) {
-    if (order.leaves_qty <= 0 || order.price <= 0 || contains(order.order_id)) {
+    if (!valid_quantities(order.original_qty, order.leaves_qty) ||
+        order.price <= 0 || contains(order.order_id) ||
+        !can_increase_depth(order.side, order.price, order.leaves_qty)) {
         throw std::runtime_error("Invalid or duplicate displayed order");
     }
     // Had our quotes been on the exchange, this order would have traded with
@@ -331,8 +356,11 @@ bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_total_qty
     if (it == lookup_.end())                    return false;
 
     OrderNode* n = it->second;
-    const int new_qty = new_total_qty - (n->original_qty - n->leaves_qty);
-    if (new_qty <= 0)                           return false;
+    // Prove both subtractions fit before evaluating them, even for INT_MIN.
+    if (!valid_quantities(n->original_qty, n->leaves_qty)) return false;
+    const int executed = n->original_qty - n->leaves_qty;
+    if (new_total_qty <= executed)               return false;
+    const int new_qty = new_total_qty - executed;
 
     // Cross check against opposite book. Since this order rests on its own
     // side, it doesn't influence the opposite-side best — `would_cross` is
@@ -342,12 +370,12 @@ bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_total_qty
     if (would_cross(n->side, new_price))        return false;
 
     const bool price_changed = (new_price != n->price);
-    const bool size_up       = (new_qty   >  n->leaves_qty);
+    const int delta = new_qty - n->leaves_qty;
+    if (!can_increase_depth(n->side, new_price, price_changed ? new_qty : delta)) return false;
     n->original_qty = new_total_qty;
 
-    if (!price_changed && !size_up) {
+    if (!price_changed && delta <= 0) {
         // In-place size reduction (or no-op). Queue position preserved.
-        int delta = new_qty - n->leaves_qty;
         n->leaves_qty = new_qty;
         n->updated_at = ts;
         if (n->side == Side::BUY) bids_.find(n->price)->second.total_qty += delta;
@@ -423,8 +451,8 @@ std::size_t MatchingEngine::orders_at_depth(Side s, std::size_t depth) const {
     return (s == Side::BUY) ? walk(bids_) : walk(asks_);
 }
 
-int MatchingEngine::qty_at_depth(Side s, std::size_t depth) const {
-    auto walk = [&](const auto& book) -> int {
+std::int64_t MatchingEngine::qty_at_depth(Side s, std::size_t depth) const {
+    auto walk = [&](const auto& book) -> std::int64_t {
         if (depth >= book.size()) return 0;
         return level_iter_at(book, depth)->second.total_qty;
     };

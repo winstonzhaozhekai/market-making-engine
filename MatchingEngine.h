@@ -42,7 +42,8 @@ public:
     MatchingEngine(const MatchingEngine&) = delete;
     MatchingEngine& operator=(const MatchingEngine&) = delete;
 
-    // Submit a new order. Behavior depends on `type`:
+    // Submit a new order with 0 < leaves_qty <= original_qty.
+    // Check capacity for any potential rest before matching.
     //   POST_ONLY  — rejected if marketable, otherwise rests.
     //   LIMIT      — matches against book, residual rests at limit price.
     //   IOC        — matches against book, residual canceled.
@@ -83,7 +84,7 @@ public:
     // Precondition: !empty(s).
     Ticks       best_price(Side s) const;
     std::size_t orders_at_depth(Side s, std::size_t depth) const;
-    int         qty_at_depth(Side s, std::size_t depth) const;
+    std::int64_t qty_at_depth(Side s, std::size_t depth) const;  // sum across the level
     Ticks       price_at_depth(Side s, std::size_t depth) const;
     // 0 if (depth, pos) is out of range.
     uint64_t    order_id_at_queue_pos(Side s, std::size_t depth,
@@ -110,9 +111,9 @@ private:
     };
 
     struct Level {
-        OrderNode* head      = nullptr;
-        OrderNode* tail      = nullptr;
-        int        total_qty = 0;
+        OrderNode*   head      = nullptr;
+        OrderNode*   tail      = nullptr;
+        std::int64_t total_qty = 0;
 
         void push_back(OrderNode* n);
         // Unlinks `n` and adjusts total_qty by n->leaves_qty. Caller is
@@ -139,6 +140,7 @@ private:
     void       pool_dealloc(OrderNode* n);
 
     bool would_cross(Side incoming_side, Ticks price) const;
+    bool can_increase_depth(Side side, Ticks price, int increase) const;
 
     // Match `qty` of `aggressor_side` against the opposite book up to
     // `limit_price`. Appends fills, returns unmatched remainder.

@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include <chrono>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 #include "MatchingEngine.h"
 #include "Order.h"
@@ -228,6 +230,71 @@ TEST(MatchingEngine, ioc_aggresses_and_drops_residual) {
 
     EXPECT_TRUE(engine.empty(Side::BUY));   // IOC residual NOT rested
     EXPECT_TRUE(engine.empty(Side::SELL));
+}
+
+TEST(MatchingEngine, level_totals_exceed_single_order_range_on_add_and_amend) {
+    constexpr int max_qty = std::numeric_limits<int>::max();
+    constexpr std::int64_t above_max = std::int64_t{max_qty} + 1;
+    for (Side side : {Side::BUY, Side::SELL}) {
+        MatchingEngine engine;
+        const auto px = T(100.0);
+        post(engine, 1, side, px, max_qty, make_ts(1));
+        limit(engine, 2, 100, side, px, 1, make_ts(2));
+        EXPECT_EQ(engine.qty_at_depth(side, 0), above_max);
+
+        ASSERT_TRUE(engine.amend_order(1, px, max_qty - 1, make_ts(3)));
+        EXPECT_EQ(engine.qty_at_depth(side, 0), max_qty);
+        ASSERT_TRUE(engine.amend_order(2, px, 2, make_ts(4)));
+        EXPECT_EQ(engine.qty_at_depth(side, 0), above_max);
+
+        post(engine, 3, side, px + 1, 1, make_ts(5));
+        ASSERT_TRUE(engine.amend_order(3, px, 1, make_ts(6)));
+        EXPECT_EQ(engine.qty_at_depth(side, 0), above_max + 1);
+        ASSERT_TRUE(engine.cancel_order(1));
+        EXPECT_EQ(engine.qty_at_depth(side, 0), 3);
+    }
+}
+
+TEST(MatchingEngine, malformed_quantities_rejected_before_matching_or_resting) {
+    MatchingEngine engine;
+    const auto px = T(100.0);
+    post(engine, 1, Side::BUY, px, 20, make_ts(1));
+    Order bad(2, Side::SELL, px, 10, make_ts(2));
+    for (int original : {5, std::numeric_limits<int>::min()}) {
+        bad.original_qty = original;
+        for (auto type : {OrderType::LIMIT, OrderType::IOC, OrderType::POST_ONLY}) {
+            const auto result = engine.add_order(bad, type);
+            EXPECT_EQ(result.status, OrderStatus::REJECTED);
+            EXPECT_TRUE(result.fills.empty());
+        }
+        std::vector<FillEvent> fills;
+        std::vector<uint64_t> withdrawn;
+        EXPECT_THROW(engine.rest_displayed_order(bad, fills, withdrawn), std::runtime_error);
+        EXPECT_TRUE(fills.empty());
+        EXPECT_TRUE(withdrawn.empty());
+        EXPECT_FALSE(engine.contains(2));
+        EXPECT_EQ(engine.leaves_qty_of(1), 20);
+    }
+    bad.price = px + 1;
+    EXPECT_EQ(engine.add_order(bad, OrderType::POST_ONLY).status, OrderStatus::REJECTED);
+    EXPECT_TRUE(engine.empty(Side::SELL));
+}
+
+TEST(MatchingEngine, extreme_amend_after_partial_fill_preserves_order_on_rejection) {
+    MatchingEngine engine;
+    const auto px = T(100.0);
+    post(engine, 1, Side::BUY, px, 100, make_ts(1));
+    post(engine, 2, Side::BUY, px, 5, make_ts(2));
+    ioc(engine, 100, Side::SELL, px, 1, make_ts(3));
+
+    EXPECT_FALSE(engine.amend_order(1, px + 1, std::numeric_limits<int>::min(), make_ts(4)));
+    EXPECT_EQ(engine.best_price(Side::BUY), px);
+    EXPECT_EQ(engine.order_id_at_queue_pos(Side::BUY, 0, 0), 1u);
+    EXPECT_EQ(engine.leaves_qty_of(1), 99);
+    EXPECT_EQ(engine.qty_at_depth(Side::BUY, 0), 104);
+    EXPECT_FALSE(engine.amend_order(1, px, 1, make_ts(5)));
+    ASSERT_TRUE(engine.amend_order(1, px, 2, make_ts(6)));
+    EXPECT_EQ(engine.leaves_qty_of(1), 1);
 }
 
 // ---- New coverage: amend semantics --------------------------------------

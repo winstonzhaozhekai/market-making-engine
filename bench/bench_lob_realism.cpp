@@ -124,7 +124,7 @@ SimulationConfig deep_book_config(const Args& a, std::int64_t feed_mean_ns) {
     return cfg;
 }
 
-void emit_distribution_csv(const std::map<int, int>& hist, int total) {
+void emit_distribution_csv(const std::map<std::int64_t, int>& hist, int total) {
     for (const auto& [bucket, count] : hist) {
         const double freq = static_cast<double>(count) /
                             static_cast<double>(total);
@@ -135,7 +135,7 @@ void emit_distribution_csv(const std::map<int, int>& hist, int total) {
 void run_spread_section(const Args& args) {
     auto cfg = shallow_book_config(args);
     MarketSimulator sim(cfg);
-    std::map<int, int> hist;
+    std::map<std::int64_t, int> hist;
     int total = 0;
     for (int i = 0; i < cfg.iterations; ++i) {
         auto md = sim.generate_event();
@@ -155,7 +155,7 @@ void run_spread_section(const Args& args) {
 void run_depth_section(const Args& args) {
     auto cfg = shallow_book_config(args);
     MarketSimulator sim(cfg);
-    std::map<int, int> hist;
+    std::map<std::int64_t, int> hist;
     int total = 0;
     for (int i = 0; i < cfg.iterations; ++i) {
         auto md = sim.generate_event();

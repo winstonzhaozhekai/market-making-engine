@@ -134,6 +134,30 @@ TEST(BinaryLogRoundTrip, WriteReadRewriteByteEqual) {
     std::remove(path_b.c_str());
 }
 
+TEST(BinaryLogRoundTrip, DepthOutsideWireRangeIsReportedInsteadOfTruncated) {
+    const auto path = (std::filesystem::temp_directory_path() / "mme_md_wide_depth.bin").string();
+    MarketDataEvent ev{};
+    ev.best_bid_size = INT32_MAX;
+    ev.bid_levels.emplace_back(100, INT32_MAX, 1, ev.timestamp);
+    {
+        SpscMdLogger logger(path);
+        logger.log_event(ev);
+        EXPECT_EQ(logger.drops(), 0u);
+        ++ev.best_bid_size;
+        logger.log_event(ev);
+        --ev.best_bid_size;
+        ev.bid_levels.emplace_back(99, std::int64_t{INT32_MAX} + 1, 2, ev.timestamp);
+        logger.log_event(ev);
+        EXPECT_EQ(logger.drops(), 2u);
+    }
+    MdLogReader reader(path);
+    const auto saved = reader.next();
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(saved->best_bid_size, INT32_MAX);
+    EXPECT_THROW(reader.next(), std::runtime_error);
+    std::remove(path.c_str());
+}
+
 TEST(BinaryLogRoundTrip, OversizedRejectionListDropsOneRecordAndReplayRefusesTheCapture) {
     const auto path = (std::filesystem::temp_directory_path() / "mme_md_inactive_ids.bin").string();
     MarketDataEvent ev{};

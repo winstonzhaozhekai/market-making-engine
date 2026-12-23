@@ -31,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "../MarketDataEvent.h"
 #include "../Order.h"
@@ -93,7 +94,10 @@ public:
             + ev.instrument.size() + 28 * ev.bid_levels.size() + 28 * ev.ask_levels.size()
             + 29 * ev.trades.size() + 32 * ev.partial_fills.size() + 41 * ev.mm_fills.size()
             + sizeof(uint64_t) * ev.inactive_order_ids.size());
-        if (bytes > kRecordBufBytes) {
+        // The v2 wire format stores depth as i32. Count unrepresentable
+        // events as drops so replay refuses an incomplete capture.
+        if (bytes > kRecordBufBytes || !std::in_range<int32_t>(ev.best_bid_size) ||
+            !std::in_range<int32_t>(ev.best_ask_size)) {
             ++oversized_drops_;
             return;
         }
@@ -107,12 +111,14 @@ public:
         mme_log::put<int64_t>(w, ts_ns(ev.timestamp));
         mme_log::put<int64_t>(w, static_cast<int64_t>(ev.best_bid_price));
         mme_log::put<int64_t>(w, static_cast<int64_t>(ev.best_ask_price));
-        mme_log::put<int32_t>(w, ev.best_bid_size);
-        mme_log::put<int32_t>(w, ev.best_ask_size);
+        mme_log::put<int32_t>(w, static_cast<int32_t>(ev.best_bid_size));
+        mme_log::put<int32_t>(w, static_cast<int32_t>(ev.best_ask_size));
 
         write_string(w, ev.instrument);
-        write_levels(w, ev.bid_levels);
-        write_levels(w, ev.ask_levels);
+        if (!write_levels(w, ev.bid_levels) || !write_levels(w, ev.ask_levels)) {
+            ++oversized_drops_;
+            return;
+        }
         write_trades(w, ev.trades);
         write_partial_fills(w, ev.partial_fills);
         write_mm_fills(w, ev.mm_fills);
@@ -140,14 +146,16 @@ private:
         w += s.size();
     }
 
-    static void write_levels(char*& w, const std::vector<OrderLevel>& lv) {
+    static bool write_levels(char*& w, const std::vector<OrderLevel>& lv) {
         mme_log::put<uint16_t>(w, static_cast<uint16_t>(lv.size()));
         for (const auto& l : lv) {
+            if (!std::in_range<int32_t>(l.size)) return false;
             mme_log::put<int64_t>(w, static_cast<int64_t>(l.price));
-            mme_log::put<int32_t>(w, l.size);
+            mme_log::put<int32_t>(w, static_cast<int32_t>(l.size));
             mme_log::put<uint64_t>(w, l.order_id);
             mme_log::put<int64_t>(w, ts_ns(l.timestamp));
         }
+        return true;
     }
 
     static void write_trades(char*& w, const std::vector<Trade>& tr) {

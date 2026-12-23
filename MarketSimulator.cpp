@@ -555,7 +555,7 @@ void MarketSimulator::update_order_book() {
         double base_offset = static_cast<double>(i + 1) * spread_dollars / 2.0;
         bid_levels_[i].price = instrument_.to_ticks(
             mid_price_dollars - base_offset + noise_dist(rng));
-        bid_levels_[i].size = std::max(1, bid_levels_[i].size + size_change_dist(rng));
+        bid_levels_[i].size = std::max<std::int64_t>(1, bid_levels_[i].size + size_change_dist(rng));
     }
     std::sort(bid_levels_.begin(), bid_levels_.end(),
               [](const OrderLevel& a, const OrderLevel& b) { return a.price > b.price; });
@@ -564,7 +564,7 @@ void MarketSimulator::update_order_book() {
         double base_offset = static_cast<double>(i + 1) * spread_dollars / 2.0;
         ask_levels_[i].price = instrument_.to_ticks(
             mid_price_dollars + base_offset + noise_dist(rng));
-        ask_levels_[i].size = std::max(1, ask_levels_[i].size + size_change_dist(rng));
+        ask_levels_[i].size = std::max<std::int64_t>(1, ask_levels_[i].size + size_change_dist(rng));
     }
     std::sort(ask_levels_.begin(), ask_levels_.end(),
               [](const OrderLevel& a, const OrderLevel& b) { return a.price < b.price; });

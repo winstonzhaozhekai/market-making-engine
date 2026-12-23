@@ -26,15 +26,17 @@ void print_side(const MatchingEngine& me, Side side, char tag) {
     std::printf("%c", tag);
     const std::size_t n = me.num_levels(side);
     for (std::size_t d = 0; d < n; ++d) {
-        std::printf(" %lld:%d:%zu", static_cast<long long>(me.price_at_depth(side, d)),
-                    me.qty_at_depth(side, d), me.orders_at_depth(side, d));
+        std::printf(" %lld:%lld:%zu", static_cast<long long>(me.price_at_depth(side, d)),
+                    static_cast<long long>(me.qty_at_depth(side, d)), me.orders_at_depth(side, d));
     }
     std::printf("\n");
 }
 
 void print_top(const std::vector<OrderLevel>& levels) {
     std::printf(" |");
-    for (const auto& l : levels) std::printf(" %lld:%d", static_cast<long long>(l.price), l.size);
+    for (const auto& l : levels) {
+        std::printf(" %lld:%lld", static_cast<long long>(l.price), static_cast<long long>(l.size));
+    }
 }
 
 }  // namespace

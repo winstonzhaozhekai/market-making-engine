@@ -10,11 +10,11 @@
 
 struct OrderLevel {
     Ticks price;
-    int size;
+    std::int64_t size;
     uint64_t order_id;
     std::chrono::system_clock::time_point timestamp;
 
-    OrderLevel(Ticks p, int s, uint64_t id, std::chrono::system_clock::time_point ts)
+    OrderLevel(Ticks p, std::int64_t s, uint64_t id, std::chrono::system_clock::time_point ts)
         : price(p), size(s), order_id(id), timestamp(ts) {}
 };
 
@@ -40,8 +40,8 @@ struct MarketDataEvent {
     std::string instrument;
     Ticks best_bid_price{};
     Ticks best_ask_price{};
-    int best_bid_size{};
-    int best_ask_size{};
+    std::int64_t best_bid_size{};
+    std::int64_t best_ask_size{};
     std::vector<OrderLevel> bid_levels;
     std::vector<OrderLevel> ask_levels;
     std::vector<Trade> trades;

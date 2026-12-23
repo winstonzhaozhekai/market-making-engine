@@ -20,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -188,6 +189,20 @@ TEST(ItchReplay, AddRestsOrderInEngine) {
     EXPECT_EQ(ev.bid_levels.size(), 1u);
     EXPECT_EQ(ev.bid_levels[0].price, 9999);
     EXPECT_EQ(ev.bid_levels[0].size, 100);
+}
+
+TEST(ItchReplay, DepthAboveIntMaxReachesMarketData) {
+    constexpr int max_qty = std::numeric_limits<int>::max();
+    TapeBuilder tape;
+    tape.stock_directory(kLocate, kSym, 0);
+    tape.add_order(kLocate, 1, 1, 'B', max_qty, kSym, 999900);
+    tape.add_order(kLocate, 2, 2, 'B', 1, kSym, 999900);
+    MarketSimulator sim(make_cfg(tape.write_to_tempfile("WideDepth")));
+    EXPECT_EQ(sim.generate_event().best_bid_size, max_qty);
+    const auto event = sim.generate_event();
+    ASSERT_EQ(event.bid_levels.size(), 1u);
+    EXPECT_EQ(event.best_bid_size, std::int64_t{max_qty} + 1);
+    EXPECT_EQ(event.bid_levels.front().size, event.best_bid_size);
 }
 
 TEST(ItchReplay, SubTickDisplayAndExecutionUseTheNearestPositiveTick) {

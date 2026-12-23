@@ -41,8 +41,8 @@ SimulationConfig qr_base_config() {
 }
 
 // Sum of HLR-known synthetic units per side, summed across levels.
-int hlr_total_qty(const MatchingEngine& eng, Side s) {
-    int total = 0;
+std::int64_t hlr_total_qty(const MatchingEngine& eng, Side s) {
+    std::int64_t total = 0;
     for (std::size_t d = 0; d < eng.num_levels(s); ++d) {
         total += eng.qty_at_depth(s, d);
     }
@@ -79,8 +79,8 @@ TEST(QueueReactiveSimulator, BookEvolvesUnderHLRDynamics) {
     MarketSimulator sim(cfg);
     const auto& eng = sim.get_matching_engine();
 
-    const int initial_bid_qty = hlr_total_qty(eng, Side::BUY);
-    const int initial_ask_qty = hlr_total_qty(eng, Side::SELL);
+    const auto initial_bid_qty = hlr_total_qty(eng, Side::BUY);
+    const auto initial_ask_qty = hlr_total_qty(eng, Side::SELL);
 
     int trades_seen = 0;
     int distinct_best_bid_prices = 0;
@@ -100,8 +100,8 @@ TEST(QueueReactiveSimulator, BookEvolvesUnderHLRDynamics) {
 
     // Book qty should have drifted from the seeded state — adds/cancels/
     // market orders all touch it.
-    const int now_bid_qty = hlr_total_qty(eng, Side::BUY);
-    const int now_ask_qty = hlr_total_qty(eng, Side::SELL);
+    const auto now_bid_qty = hlr_total_qty(eng, Side::BUY);
+    const auto now_ask_qty = hlr_total_qty(eng, Side::SELL);
     EXPECT_NE(now_bid_qty, initial_bid_qty);
     EXPECT_NE(now_ask_qty, initial_ask_qty);
 
@@ -118,7 +118,7 @@ TEST(QueueReactiveSimulator, SameLobSeedReproducibleEngineState) {
         for (int i = 0; i < 20'000; ++i) {
             (void)sim.generate_event();
         }
-        struct Snap { int bid_total; int ask_total; Ticks best_bid; Ticks best_ask; };
+        struct Snap { std::int64_t bid_total, ask_total; Ticks best_bid, best_ask; };
         const auto& eng = sim.get_matching_engine();
         return Snap{
             hlr_total_qty(eng, Side::BUY),
