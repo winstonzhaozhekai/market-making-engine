@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -59,6 +60,8 @@ public:
         // check and the stop_ store.
         flush_ring_to_file();
         out_.flush();
+        if (!out_) std::cerr << "SpscLogger: write failed; the engine log is incomplete\n";
+        if (drops() > 0) std::cerr << "SpscLogger: dropped " << drops() << " records (ring full)\n";
     }
 
     SpscLogger(const SpscLogger&) = delete;

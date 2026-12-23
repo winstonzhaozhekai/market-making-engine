@@ -167,3 +167,22 @@ TEST(SpscLogger, ManyRecordsDoNotDrop) {
 
     std::remove(path.c_str());
 }
+
+TEST(SpscLogger, ReportsLostRecordsOnClose) {
+    const auto path = (std::filesystem::temp_directory_path()
+                       / "spsc_logger_lost.bin").string();
+    testing::internal::CaptureStderr();
+    {
+        SpscLogger logger(path, 64);  // smaller than one FILL record
+        logger.on_fill(FillEvent{}, Instrument(0.01), 0, 0.0, 0.0, 0.0);
+    }
+    EXPECT_NE(testing::internal::GetCapturedStderr().find("dropped 1 records"), std::string::npos);
+
+    testing::internal::CaptureStderr();
+    {
+        SpscLogger logger(path);
+        logger.on_fill(FillEvent{}, Instrument(0.01), 0, 0.0, 0.0, 0.0);
+    }
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+    std::remove(path.c_str());
+}

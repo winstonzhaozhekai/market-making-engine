@@ -13,3 +13,7 @@ if "$bin" --mode replay --replay "$dir/run.bin" --engine-log "$dir/sub/../run.bi
 fi
 cmp -s "$dir/run.bin" "$dir/orig.bin" || { echo "input capture was modified"; exit 1; }
 "$bin" --mode replay --replay "$dir/run.bin" --engine-log "$dir/engine.bin" --quiet > /dev/null
+
+# A write that fails (here: a file-size limit standing in for a full disk) is reported.
+(trap '' XFSZ; ulimit -f 1; "$bin" --iterations 200000 --quiet --engine-log "$dir/full.bin" 2>&1 > /dev/null) |
+    grep -q "write failed" || { echo "a truncated engine log was not reported"; exit 1; }
