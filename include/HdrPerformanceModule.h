@@ -1,17 +1,8 @@
 #ifndef MME_HDR_PERFORMANCE_MODULE_H
 #define MME_HDR_PERFORMANCE_MODULE_H
 
-// HDR-backed drop-in for PerformanceModule's bench-facing surface.
-//
-// Additive by design (ROADMAP M11/1): the legacy PerformanceModule is
-// still used by the WebSocket runtime (WsSession.cpp), whose outbound
-// schema the frontend consumes. The bench binaries switch to this module
-// so the published p99 / p99.9 numbers are HDR-interpolated rather than
-// nearest-rank, while the WS path is left byte-for-byte unchanged.
-//
-// Interface mirrors PerformanceModule (record_latency / set_wall_time /
-// throughput / report_latency_percentiles / total_events) so a bench can
-// swap the type with no other edits.
+// Latency recorder and report shared by the bench binaries: per-event
+// samples go into an HdrHistogram, throughput comes from the wall time.
 
 #include "HdrHistogram.h"
 

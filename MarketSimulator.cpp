@@ -250,7 +250,7 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
 // (1 µs), lands any pending orders whose ack window has matured, produces a
 // fresh raw MD event (which may already have generated fills against now-
 // resting MM orders via simulate_trade_activity), then strips and defers
-// those fills into match_queue. The raw MD is parked in feed_queue with a
+// those fills through the scheduler. The raw MD is parked in feed_queue with a
 // per-event feed-latency sample as its deliver_at. The function returns the
 // head of feed_queue as soon as its deliver_at has matured, with any
 // matched-and-visible fills attached. MM therefore observes:
@@ -575,20 +575,19 @@ uint64_t MarketSimulator::generate_order_id() {
 }
 
 // `simulation_clock` is a deterministic, monotonic synthetic clock — NOT real
-// wall-clock time. It is initialized from `cfg.seed` and advances by exactly
-// 1 ms on every call. Each `generate_event()` calls this multiple times (once
-// per built timestamp), so a single market-data event spans several "ms" of
-// simulator time. Implications:
+// wall-clock time. It starts at an offset derived from `cfg.seed`. How it
+// advances depends on the mode:
+//   - Legacy: 1 ms per current_time() call, several calls per event, so
+//     rate windows and stale-data checks follow call frequency.
+//   - Queue-Reactive: 1 us per production step.
+//   - Replay and ITCH replay: set from the recorded timestamps.
+// Implications:
 //   - Same-seed runs produce byte-identical timestamps (replay determinism).
 //   - Different seeds produce different absolute timestamps; absolute values
 //     are not comparable across seeds.
-//   - Risk rate-windows and stale-data checks are evaluated against this
-//     synthetic clock, so their semantics are tied to *call frequency*, not
-//     real elapsed time.
 //   - This type uses `system_clock::time_point` only as a typed monotonic
 //     counter. NTP slewing cannot affect it because `system_clock::now()` is
-//     never called for these values. The type will be migrated when per-stage
-//     latency lands (M8).
+//     never called for these values.
 std::chrono::system_clock::time_point MarketSimulator::current_time() {
     simulation_clock += std::chrono::milliseconds(1);
     return simulation_clock;

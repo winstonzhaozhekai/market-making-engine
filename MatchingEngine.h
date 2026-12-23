@@ -24,7 +24,8 @@ struct SubmitResult {
     std::vector<FillEvent> fills;
 };
 
-// Single-instrument limit order book with O(1) cancel/amend.
+// Single-instrument limit order book. Cancel and amend find the order in
+// O(1) and its price level in O(log levels), whatever the queue length.
 //   bids_ / asks_ : std::map<Ticks, Level> — price-level index
 //   Level         : intrusive doubly-linked FIFO of OrderNodes at one price
 //   lookup_       : unordered_map<order_id, OrderNode*> — O(1) handle
@@ -32,9 +33,10 @@ struct SubmitResult {
 // Memory: OrderNodes are slab-allocated in fixed 4096-node chunks owned
 // by the engine; freed slots are threaded into a singly-linked freelist
 // via the node's next pointer (zero space overhead — a slot is either
-// in-book/lookup or in the freelist, never both). Chunks grow
-// geometrically; the engine's dtor frees them in bulk. No per-rest or
-// per-cancel heap traffic.
+// in-book/lookup or in the freelist, never both). Chunks are added one at a
+// time and freed by the engine's dtor. A new order still allocates its lookup_
+// entry, and a level if its price is new; amending allocates only when an
+// order leaves a shared level for a new price.
 class MatchingEngine {
 public:
     MatchingEngine();
@@ -61,7 +63,7 @@ public:
                           std::chrono::system_clock::time_point ts, std::vector<FillEvent>& maker_fills);
     void reduce_resting_quantity(uint64_t id, int qty);
 
-    // O(1) cancel by id. Returns false if id not resting.
+    // Cancel by id. Returns false if id not resting.
     bool cancel_order(uint64_t id);
 
     // FIX/OUCH-style replace. `new_total_qty` is the order's new total, so

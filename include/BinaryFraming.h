@@ -12,9 +12,9 @@
 //
 // Header:
 //   magic       u32   'MMEL' (0x4C454D4D LE)
-//   version     u16   = 1
+//   version     u16   = kVersion
 //   endian_sig  u16   = 0xCAFE   (0xFECA → wrong endianness)
-//   reserved    u64   = 0        (future: stream id, drops counter, etc.)
+//   reserved    u64   = 0
 //
 // Record:
 //   payload_len u32   (excludes this u32 and the type byte; counts payload only)

@@ -1,14 +1,11 @@
 #ifndef MME_ITCH_PARSER_H
 #define MME_ITCH_PARSER_H
 
-// Nasdaq TotalView-ITCH 5.0 zero-copy parser.
+// Nasdaq TotalView-ITCH 5.0 parser.
 //
-// The hot path is a switch over a 1-byte message type with [[likely]]
-// hints on the high-frequency book-affecting types (A/F/E/C/X/D/U) and a
-// length table for fast-skip on everything else. Messages are decoded
-// in-place by casting the raw buffer onto a packed POD struct that
-// mirrors the on-tape layout, with __builtin_bswap on the multi-byte
-// integer / price / shares fields.
+// next_frame() walks the tape without copying: a TapeFrame points into the
+// caller's buffer. The decode_* functions then read each field of a message
+// into a small struct, assembling the big-endian integers byte by byte.
 //
 // Layout reference: Nasdaq TotalView-ITCH 5.0 specification.
 //   - All multi-byte numeric fields are big-endian.
@@ -20,23 +17,13 @@
 //     trading day per stock_locate.
 //   - Stock symbols are 8 bytes ASCII, space-padded ('AAPL    ').
 //   - The wire format puts a 2-byte big-endian length prefix in front of
-//     each message; `lengths()` returns the length INCLUDING the 1-byte
-//     type marker (i.e. the value advertised by the length prefix).
+//     each message; `message_length()` returns the length INCLUDING the
+//     1-byte type marker (i.e. the value advertised by the length prefix).
+//     It also covers the types the replay skips, so next_frame() can check
+//     every message on a mixed tape.
 //
-// Per-type length table (bytes including the 1-byte type marker):
-//   S = 12   R = 99   H = 25   A = 36   F = 40   E = 31
-//   C = 36   X = 23   D = 19   U = 35   P = 44   Q = 40   B = 19
-//
-// (Y, V, W, K, J, L, N, I are present in the spec but currently
-// fast-skipped; the length table covers them so a tape with mixed
-// messages can be walked without choking.)
-//
-// Determinism / hot-path invariants:
-//   - All decoders are constexpr-pure, branchless on the field-extract
-//     step, and allocation-free.
-//   - The decoded structs are returned by value (small POD types) so a
-//     caller can switch over the type and act per message without an
-//     std::variant indirection.
+// Decoders do not allocate and return plain structs by value, so a caller
+// can switch over the type without a std::variant.
 
 #include <array>
 #include <cassert>

@@ -24,8 +24,8 @@ public:
     ~MarketSimulator();
     MarketDataEvent generate_event();
 
-    // `type` is the realistic exchange order-type flag. MM-side callers
-    // pass POST_ONLY; future LIMIT/IOC counterparty agents land in M9.
+    // `type` is the realistic exchange order-type flag. The market maker
+    // passes POST_ONLY; simulated counterparties call the engine directly.
     OrderStatus submit_order(const Order& order, OrderType type);
     // Under latency, a cancel or replace of an order already at the exchange
     // lands after an ack delay, behind the session's earlier requests.
@@ -118,9 +118,9 @@ private:
     // order ids that lets Cancel events pick a concrete order to pull.
     //
     // Invariant: hlr_side.queue_at(level) equals the total resting
-    // synthetic qty at the corresponding price in the engine. Every
-    // synthetic order rests at exactly `cfg.hlr.mean_limit_size` units;
-    // LimitAdd push_back, Cancel pop_back, MarketOrder consumes the
+    // synthetic qty at the corresponding price in the engine. Orders are
+    // added in units of `cfg.hlr.mean_limit_size`; a partial fill can leave
+    // less. LimitAdd push_back, Cancel pop_back, MarketOrder consumes the
     // head-of-queue via the engine's price-time-priority IOC match.
     struct QueueReactiveState {
         mme::HLRSide                bid_side;
@@ -166,7 +166,7 @@ private:
 
     // Produces a fresh raw MD event at current simulation time. Used by
     // both the zero-latency fast path (returned directly) and the M8 path
-    // (enqueued in feed_queue; mm_fills stripped + deferred via match_queue).
+    // (enqueued in feed_queue; mm_fills stripped + deferred via the scheduler).
     MarketDataEvent produce_raw_md_event();
     MarketDataEvent generate_event_with_latency();
     void drain_latency_scheduler();

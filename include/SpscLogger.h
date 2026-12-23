@@ -9,7 +9,7 @@
 // file. Header + record framing per include/BinaryFraming.h.
 //
 // Wire layout per record:
-//   FILL          payload (52 B): order_id u64, trade_id u64, side u8,
+//   FILL          payload (77 B): order_id u64, trade_id u64, side u8,
 //                                 price_ticks i64, fill_qty i32,
 //                                 leaves_qty i32, position i32,
 //                                 cash f64, realized f64, unrealized f64,

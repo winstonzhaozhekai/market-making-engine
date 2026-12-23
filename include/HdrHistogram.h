@@ -3,10 +3,8 @@
 
 // Header-only HDR (High Dynamic Range) histogram, a faithful port of the
 // core of Gil Tene's HdrHistogram (https://hdrhistogram.org) tuned to the
-// engine's latency range. It replaces the nearest-rank percentile math in
-// PerformanceModule (ROADMAP tooling issue m7: nearest-rank is lossy at
-// p99.9 with small N) with constant-time recording and bounded-error,
-// interpolated percentile queries.
+// engine's latency range. Recording is constant-time, samples are not
+// stored one by one, and percentile queries have a bounded error.
 //
 // Algorithm (unchanged from the reference): the value range is split into
 // power-of-two "buckets"; each bucket is subdivided into a fixed number of

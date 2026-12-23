@@ -8,13 +8,11 @@
 #include <iomanip>
 #include <iostream>
 
-// Hot-path logger. Methods are sized for scalar args so the M6 SPSC ring
-// buffer can serialize them without allocating or formatting on the
-// producer thread. M5 ships the NullLogger (zero-overhead) and a
-// StdoutLogger that reproduces the prior std::cout output for the human
-// CLI. Virtual dispatch is fine for M5 — the cost we're chasing here is
-// allocation, not dispatch. M7 will template MarketMaker on Strategy and
-// can template on Logger in the same pass.
+// Hot-path logger. Methods take scalar args so SpscLogger can serialize them
+// without allocating or formatting on the producer thread. NullLogger does
+// nothing; StdoutLogger prints for the CLI. MarketMakerT is templated on the
+// logger, so a concrete final type here costs no virtual dispatch; the
+// MarketMaker wrapper picks one at run time and pays for it.
 class Logger {
 public:
     virtual ~Logger() = default;

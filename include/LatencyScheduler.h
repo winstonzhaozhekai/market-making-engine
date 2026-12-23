@@ -1,14 +1,15 @@
 #ifndef LATENCY_SCHEDULER_H
 #define LATENCY_SCHEDULER_H
 
-// Discrete-event latency scheduler for the simulator side. Drives the three
-// per-stage delays (feed, ack, matching) introduced in milestone M8:
+// Discrete-event latency scheduler for the simulator side, plus the samplers
+// for the three per-stage delays. The simulator schedules the ack and matching
+// delays here; delayed market data waits in its own FIFO (feed_queue).
 //
 //   feed     — sim-produced market data → delivered to MM
 //   ack      — MM order submit         → live in matching engine
 //   matching — counterparty aggressor  → fill reported back via market data
 //
-// Header-only, monomorphic, zero-alloc once `reserve()` is paid in the ctor.
+// Allocates only when more events are pending than the ctor reserved.
 // Pop order is strictly `(time_ns ASC, seq ASC)`: two events scheduled for
 // the same nanosecond dequeue in *submission* order. That tiebreaker is what
 // makes determinism survive — without it, ties resolve arbitrarily on heap

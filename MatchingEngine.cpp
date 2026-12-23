@@ -364,9 +364,9 @@ bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_total_qty
 
     // Cross check against opposite book. Since this order rests on its own
     // side, it doesn't influence the opposite-side best — `would_cross` is
-    // a faithful test here. M4 simplification: cross-amend is uniformly
-    // rejected. (Real LIMIT-resting orders would aggress on cross-amend;
-    // that distinction lands in M9 when non-POST_ONLY rests exist.)
+    // a faithful test here. A crossing amend is always rejected, as it would
+    // be for a POST_ONLY order; only the maker's POST_ONLY quotes are amended.
+    // (On an exchange a plain LIMIT order would trade instead.)
     if (would_cross(n->side, new_price))        return false;
 
     const bool price_changed = (new_price != n->price);

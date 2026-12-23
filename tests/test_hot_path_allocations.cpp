@@ -1,6 +1,6 @@
 // Asserts that the steady-state MarketMaker hot path (on_market_data
-// → strategy → engine submit/amend/cancel → accounting → risk) makes
-// zero heap allocations. We override global operator new/delete to bump
+// → strategy → engine amend → accounting → risk) makes zero heap
+// allocations, and that a new order costs at most one. We override global operator new/delete to bump
 // a counter, gated by an RAII guard so that gtest's own allocations and
 // the warmup phase don't pollute the measurement.
 //
@@ -144,6 +144,31 @@ TEST(HotPathAllocations, steady_state_emits_zero_allocations) {
 TEST(HotPathAllocations, moving_both_quotes_into_empty_levels_emits_zero_allocations) {
     NullLogger logger;
     run_zero_alloc_loop(logger, true);
+}
+
+// The order record reuses a pooled slot; the id's lookup entry is the one
+// allocation left. (A price with no other order would add a level too.)
+TEST(HotPathAllocations, resubmitting_an_order_allocates_only_its_lookup_entry) {
+    MatchingEngine engine;
+    engine.add_order(Order(1, Side::BUY, 100, 5, at(0)), OrderType::POST_ONLY);
+    constexpr std::size_t kOrders = 1000;
+    bool ok = true;
+    const auto resubmit = [&](uint64_t first_id) {
+        for (uint64_t id = first_id; id < first_id + kOrders; ++id) {
+            ok &= engine.add_order(Order(id, Side::BUY, 100, 5, at(0)), OrderType::POST_ONLY)
+                      .status == OrderStatus::ACKNOWLEDGED;
+            ok &= engine.cancel_order(id);
+        }
+    };
+    resubmit(2);
+    std::size_t allocations;
+    {
+        ScopedAllocationCounter g;
+        resubmit(2 + kOrders);
+        allocations = g.count();
+    }
+    EXPECT_TRUE(ok);
+    EXPECT_LE(allocations, kOrders);
 }
 
 // C3-proper invariant: routing the same hot path through the SPSC binary

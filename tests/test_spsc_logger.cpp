@@ -135,7 +135,7 @@ TEST(SpscLogger, RoundTripsAllRecordTypes) {
 }
 
 TEST(SpscLogger, ManyRecordsDoNotDrop) {
-    // 10k records, each ~57 bytes (FILL framed), into a 1 MiB ring. Drain
+    // 10k records, each 82 bytes (FILL framed), into a 1 MiB ring. Drain
     // thread runs concurrently. Expect every record to land in the file.
     const auto path = (std::filesystem::temp_directory_path()
                        / "spsc_logger_many.bin").string();

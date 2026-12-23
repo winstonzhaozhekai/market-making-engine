@@ -2,7 +2,7 @@
 //
 // Four sections, each timed per-call into an HDR histogram:
 //   add_order    — POST_ONLY rest into a one-sided (never-crossing) book
-//   cancel_order — O(1) cancel by id from a pre-filled book
+//   cancel_order — cancel by id from a pre-filled book
 //   amend_order  — same-price qty-down amend (queue position preserved)
 //   reprice      — move a lone inside quote between adjacent prices
 //
