@@ -1,10 +1,12 @@
 #ifndef SPSC_MD_LOGGER_H
 #define SPSC_MD_LOGGER_H
 
-// Drop-on-full SPSC logger for full MarketDataEvent records — replaces
+// SPSC logger for full MarketDataEvent records — replaces
 // include/BinaryLogger.h and the old text replay path. Same SPSC ring +
 // drain-thread shape as SpscLogger; just a different record type with
-// variable-length payload encoding the event's vector fields.
+// variable-length payload encoding the event's vector fields. Unlike
+// SpscLogger it waits when the ring is full: replay needs every event, and
+// the simulator producing them has no deadline.
 //
 // Wire layout per MD_EVENT record (little-endian, no padding):
 //   sequence_number   i64
@@ -130,6 +132,9 @@ public:
         mme_log::write_record_header(
             buf, mme_log::RecordType::MD_EVENT,
             static_cast<uint32_t>(payload_len));
+        while (total <= ring_.capacity() && ring_.capacity() - ring_.readable() < total) {
+            std::this_thread::yield();
+        }
         ring_.try_push(buf, total);
     }
 

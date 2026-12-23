@@ -158,6 +158,29 @@ TEST(BinaryLogRoundTrip, DepthOutsideWireRangeIsReportedInsteadOfTruncated) {
     std::remove(path.c_str());
 }
 
+TEST(BinaryLogRoundTrip, FullRingWaitsForTheDrainInsteadOfDropping) {
+    const auto path = (std::filesystem::temp_directory_path() / "mme_md_backpressure.bin").string();
+    MarketDataEvent ev{};
+    for (int i = 0; i < 10; ++i) ev.bid_levels.emplace_back(100 - i, 1, 1, ev.timestamp);
+    constexpr int kEvents = 5000;
+    {
+        SpscMdLogger logger(path, 1024);  // holds two of these events
+        for (int i = 0; i < kEvents; ++i) {
+            ev.sequence_number = i + 1;
+            logger.log_event(ev);
+        }
+        EXPECT_EQ(logger.drops(), 0u);
+    }
+    MdLogReader reader(path);
+    for (int i = 0; i < kEvents; ++i) {
+        const auto saved = reader.next();
+        ASSERT_TRUE(saved);
+        ASSERT_EQ(saved->sequence_number, i + 1);
+    }
+    EXPECT_FALSE(reader.next());
+    std::remove(path.c_str());
+}
+
 TEST(BinaryLogRoundTrip, OversizedRejectionListDropsOneRecordAndReplayRefusesTheCapture) {
     const auto path = (std::filesystem::temp_directory_path() / "mme_md_inactive_ids.bin").string();
     MarketDataEvent ev{};
