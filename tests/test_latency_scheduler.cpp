@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <random>
@@ -249,4 +250,13 @@ TEST(StageSampler, LogNormalZeroStddevDegeneratesToConstantMean) {
     for (int i = 0; i < 100; ++i) {
         EXPECT_EQ(smp.sample(rng), 25'000);
     }
+}
+
+TEST(StageSampler, DrawsAreCappedSoTheFeedQueueStaysBounded) {
+    StageSampler smp(StageLatencyConfig{LatencyDistribution::LogNormal,
+                                        mme::kMaxStageLatencyNs, 100 * mme::kMaxStageLatencyNs});
+    std::mt19937_64 rng(5);
+    std::int64_t max_v = 0;
+    for (int i = 0; i < 100'000; ++i) max_v = std::max(max_v, smp.sample(rng));
+    EXPECT_EQ(max_v, mme::kMaxSampledLatencyNs);
 }

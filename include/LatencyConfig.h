@@ -17,6 +17,12 @@ enum class LatencyDistribution : std::uint8_t {
     LogNormal,    // (mean_ns, stddev_ns)  in real space, mapped to log space
 };
 
+// Every market update still in flight is held in memory (one per simulated
+// microsecond), so delays need a ceiling: the configured mean and stddev, and
+// any single draw from a long-tailed distribution.
+inline constexpr std::int64_t kMaxStageLatencyNs   = 100'000'000;    // 100 ms
+inline constexpr std::int64_t kMaxSampledLatencyNs = 1'000'000'000;  // 1 s
+
 struct StageLatencyConfig {
     LatencyDistribution kind      = LatencyDistribution::Zero;
     std::int64_t        mean_ns   = 0;

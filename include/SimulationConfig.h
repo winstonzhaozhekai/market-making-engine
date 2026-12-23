@@ -99,6 +99,10 @@ inline std::string validate_simulation_config(const SimulationConfig& cfg) {
     auto check_stage = [](const char* name, const mme::StageLatencyConfig& s) -> std::string {
         if (s.mean_ns < 0) return std::string(name) + " latency mean_ns must be >= 0";
         if (s.stddev_ns < 0) return std::string(name) + " latency stddev_ns must be >= 0";
+        if (s.mean_ns > mme::kMaxStageLatencyNs || s.stddev_ns > mme::kMaxStageLatencyNs) {
+            return std::string(name) + " latency mean_ns and stddev_ns must be <= " +
+                   std::to_string(mme::kMaxStageLatencyNs) + " (100 ms)";
+        }
         if ((s.kind == mme::LatencyDistribution::Exponential ||
              s.kind == mme::LatencyDistribution::LogNormal) && s.mean_ns <= 0) {
             return std::string(name) + " latency distribution requires mean_ns > 0";

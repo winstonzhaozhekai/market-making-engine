@@ -167,8 +167,8 @@ public:
     std::int64_t sample(std::mt19937_64& rng) const {
         auto clamp_ns = [](double x) -> std::int64_t {
             if (!std::isfinite(x) || x <= 0.0) return 0;
-            constexpr double kMax = static_cast<double>(INT64_MAX / 2);
-            return x >= kMax ? (INT64_MAX / 2) : static_cast<std::int64_t>(x);
+            constexpr double kMax = static_cast<double>(kMaxSampledLatencyNs);
+            return x >= kMax ? kMaxSampledLatencyNs : static_cast<std::int64_t>(x);
         };
         switch (kind_) {
             case LatencyDistribution::Zero:

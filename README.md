@@ -102,7 +102,7 @@ Key options:
 - `--strategy heuristic|avellaneda-stoikov`
 - `--seed <n>`
 - `--iterations <n>`
-- Per-stage latency (M8): `--feed-latency-dist {zero|constant|exponential|lognormal}`, `--feed-latency-mean-ns <int>`, `--feed-latency-stddev-ns <int>`, and the same triplet for `--ack-latency-*` and `--matching-latency-*`. All default to `zero` (byte-equal deterministic-replay path).
+- Per-stage latency (M8): `--feed-latency-dist {zero|constant|exponential|lognormal}`, `--feed-latency-mean-ns <int>`, `--feed-latency-stddev-ns <int>`, and the same triplet for `--ack-latency-*` and `--matching-latency-*`. All default to `zero` (byte-equal deterministic-replay path). Mean and stddev may not exceed 100 ms, and a single draw is capped at 1 s, because every update in flight is held in memory.
 - `--latency-seed <uint>` — RNG seed for latency draws, independent from `--seed`
 - `--event-log <path>`
 - `--replay <path>`

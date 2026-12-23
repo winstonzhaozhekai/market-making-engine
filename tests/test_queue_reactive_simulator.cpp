@@ -315,6 +315,22 @@ TEST(QueueReactiveSimulator, EveryAggressorGetsItsOwnTradeId) {
     }
 }
 
+TEST(QueueReactiveSimulator, LatencyAboveTheLimitIsRejected) {
+    // Undelivered updates queue in memory for the whole delay.
+    for (auto stage : {&SimulationConfig::feed_latency, &SimulationConfig::ack_latency,
+                       &SimulationConfig::matching_latency}) {
+        auto cfg = qr_base_config();
+        (cfg.*stage) = {mme::LatencyDistribution::LogNormal, mme::kMaxStageLatencyNs,
+                        mme::kMaxStageLatencyNs};
+        EXPECT_EQ(validate_simulation_config(cfg), "");
+        ++(cfg.*stage).mean_ns;
+        EXPECT_THROW(MarketSimulator{cfg}, std::invalid_argument);
+        --(cfg.*stage).mean_ns;
+        ++(cfg.*stage).stddev_ns;
+        EXPECT_THROW(MarketSimulator{cfg}, std::invalid_argument);
+    }
+}
+
 TEST(QueueReactiveSimulator, ConfigWithUnsafeDimensionsIsRejected) {
     // Six levels would index past the five-level arrays; a zero order size
     // divides by zero while seeding the book.
