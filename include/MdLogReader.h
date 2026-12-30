@@ -57,8 +57,8 @@ public:
         if (payload_len > mme_log::kMaxRecordBytes) {
             throw std::runtime_error("MdLogReader: record longer than the format allows");
         }
-        // Only MD_EVENT is expected in the event stream; capture RUN_META if
-        // present and skip any other foreign record types defensively.
+        // A capture holds one RUN_META, the MD_EVENTs and one RUN_END. An
+        // engine log shares the header, so it is only caught by its records.
         const auto rec_type = static_cast<mme_log::RecordType>(type_byte);
         if (rec_type == mme_log::RecordType::RUN_META) {
             scratch_.resize(payload_len);
@@ -91,8 +91,7 @@ public:
             return next();
         }
         if (rec_type != mme_log::RecordType::MD_EVENT) {
-            in_.seekg(payload_len, std::ios::cur);
-            return next();
+            throw std::runtime_error("MdLogReader: not a market-data log (is this an --engine-log file?)");
         }
         scratch_.resize(payload_len);
         if (payload_len > 0 &&

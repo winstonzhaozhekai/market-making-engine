@@ -21,6 +21,7 @@
 #include "Order.h"
 #include "include/MdLogReader.h"
 #include "include/SimulationConfig.h"
+#include "include/SpscLogger.h"
 #include "include/SpscMdLogger.h"
 
 namespace {
@@ -224,6 +225,24 @@ TEST(BinaryLogRoundTrip, TruncatedOrCorruptCaptureIsRejected) {
     // The instrument length claims more bytes than the record holds.
     write(bytes.size(), [](auto& b) { b[16 + 5 + 40] = static_cast<char>(0xFF); });
     EXPECT_THROW(read_all(), std::runtime_error);
+    std::remove(path.c_str());
+}
+
+TEST(BinaryLogRoundTrip, EngineLogIsRejectedByName) {
+    // Same header, different records. Skipping them one by one used to recurse
+    // until the stack ran out on a long file.
+    const auto path = (std::filesystem::temp_directory_path() / "mme_engine_log.bin").string();
+    {
+        SpscLogger logger(path);
+        logger.on_empty_book();
+    }
+    MdLogReader reader(path);
+    try {
+        reader.next();
+        FAIL() << "engine log accepted";
+    } catch (const std::runtime_error& e) {
+        EXPECT_NE(std::string(e.what()).find("not a market-data log"), std::string::npos) << e.what();
+    }
     std::remove(path.c_str());
 }
 
