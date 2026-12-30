@@ -163,10 +163,25 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
 
     // Aggregate: worst state across all rules
     RiskState worst = RiskState::Normal;
+    bool inventory = false;
+    bool drawdown = false;
+    market_breach_ = !include_spread;
     for (const auto& r : last_results_) {
         if (static_cast<int>(r.level) > static_cast<int>(worst)) {
             worst = r.level;
         }
+        if (r.level != RiskState::Breached) continue;
+        const bool ours = r.rule_id == RiskRuleId::MaxNetPosition ||
+                          r.rule_id == RiskRuleId::MaxNotionalExposure ||
+                          r.rule_id == RiskRuleId::MaxDrawdown;
+        if (!ours || std::isnan(r.current_value)) market_breach_ = true;
+        else inventory = true;
+        drawdown |= r.rule_id == RiskRuleId::MaxDrawdown;
+    }
+    // One absurd quote can fake a loss, so a loss counts only in a normal market.
+    if (inventory && !market_breach_) {
+        inventory_breach_ = true;
+        max_loss_hit_ |= drawdown;
     }
 
     // State machine transitions
@@ -188,7 +203,7 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
             }
             // Recover once cooldown elapsed AND every rule is Normal, except
             // that position rules may sit in Warning: they only shrink by
-            // trading, which Breached forbids (deadlock otherwise).
+            // trading, which a market breach forbids (deadlock otherwise).
             const bool recoverable = std::all_of(
                 last_results_.begin(), last_results_.end(), [](const RiskRuleResult& r) {
                     return r.level == RiskState::Normal ||
@@ -196,10 +211,11 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
                             (r.rule_id == RiskRuleId::MaxNetPosition ||
                              r.rule_id == RiskRuleId::MaxNotionalExposure));
                 });
-            if (recoverable && breach_timestamp_set_) {
+            if (recoverable && breach_timestamp_set_ && !max_loss_hit_) {
                 auto elapsed = std::chrono::duration<double>(md.timestamp - breach_timestamp_);
                 if (elapsed.count() >= config_.cooldown_seconds) {
                     state_ = worst;
+                    inventory_breach_ = false;
                 }
                 // else stays Breached (cooldown not elapsed)
             }
@@ -219,6 +235,12 @@ void RiskManager::engage_kill_switch() {
 
 void RiskManager::reset_kill_switch() {
     if (state_ != RiskState::KillSwitch) return;
+
+    // Resetting accepts the loss: drawdown is measured from here, or the
+    // same breach would stop us again on the next update.
+    if (max_loss_hit_ && !std::isnan(drawdown_)) high_water_mark_ -= drawdown_;
+    max_loss_hit_ = false;
+    inventory_breach_ = false;
 
     // Check last results to determine if safe
     RiskState worst = RiskState::Normal;

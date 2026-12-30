@@ -386,6 +386,85 @@ TEST(MMQuoteAmend, one_sided_book_withdraws_quotes_and_evaluates_fill_risk) {
     EXPECT_EQ(mm.get_risk_state(), RiskState::Breached);
 }
 
+TEST(MMQuoteAmend, max_loss_reduces_to_flat_then_stops_for_good) {
+    Fixture f;
+    RiskConfig risk;
+    risk.max_drawdown = 1.0;
+    risk.min_quote_size = 5;  // must not strand the last shares
+    auto owned = std::make_unique<StubStrategy>();
+    StubStrategy* stub = owned.get();
+    MarketMaker mm(f.ins, risk, std::move(owned), std::make_unique<NullLogger>());
+    const Ticks bp = f.ins.to_ticks(99.95), ap = f.ins.to_ticks(100.05);
+    stub->next = quote(bp, ap, 10, 10);
+    mm.on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    const auto bid_id = f.engine().order_id_at_queue_pos(Side::BUY, 0, 0);
+
+    // Buys 3, then the market falls $0.50: a $1.35 loss against a $1 limit.
+    ASSERT_EQ(f.sim->submit_order(Order(500, Side::SELL, bp, 3, at(2'000'000)), OrderType::IOC),
+              OrderStatus::FILLED);
+    auto md = make_md(bp - 50, ap - 50, 2, 2'000'000);
+    md.mm_fills.push_back({bid_id, 1, Side::BUY, bp, 3, 7, md.timestamp});
+    stub->next = quote(bp - 50, ap - 50, 10, 10);
+    mm.on_market_data(md, *f.sim);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::Breached);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY), 0u);
+    ASSERT_EQ(f.engine().num_orders(Side::SELL), 1u);
+    const auto ask_id = f.engine().order_id_at_queue_pos(Side::SELL, 0, 0);
+    EXPECT_EQ(f.engine().leaves_qty_of(ask_id), 3);  // never more than we hold
+
+    ASSERT_EQ(f.sim->submit_order(Order(501, Side::BUY, ap - 50, 3, at(3'000'000)), OrderType::IOC),
+              OrderStatus::FILLED);
+    md = make_md(bp - 50, ap - 50, 3, 3'000'000);
+    md.mm_fills.push_back({ask_id, 2, Side::SELL, ap - 50, 3, 0, md.timestamp});
+    mm.on_market_data(md, *f.sim);
+    EXPECT_EQ(mm.get_inventory(), 0);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::KillSwitch);
+
+    // A recovered market an hour later changes nothing.
+    stub->next = quote(bp, ap, 10, 10);
+    mm.on_market_data(make_md(bp, ap, 4, 3'600'000'000'000), *f.sim);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::KillSwitch);
+    EXPECT_EQ(f.engine().num_orders(Side::BUY) + f.engine().num_orders(Side::SELL), 0u);
+}
+
+// Under latency a cancelled quote can still fill, so the stop waits for its final report.
+TEST(MMQuoteAmend, max_loss_stop_waits_for_cancels_in_flight) {
+    Fixture f;
+    f.cfg.ack_latency = {mme::LatencyDistribution::Constant, 1000, 0};
+    f.sim = std::make_unique<MarketSimulator>(f.cfg);
+    RiskConfig risk;
+    risk.max_drawdown = 1.0;
+    auto owned = std::make_unique<StubStrategy>();
+    StubStrategy* stub = owned.get();
+    MarketMaker mm(f.ins, risk, std::move(owned), std::make_unique<NullLogger>());
+    const Ticks bp = f.ins.to_ticks(50.0), ap = f.ins.to_ticks(50.10);
+    stub->next = quote(bp, ap, 10, 10);
+    mm.on_market_data(make_md(bp, ap, 1, 1'000'000), *f.sim);
+    for (int i = 0; i < 10 && f.engine().empty(Side::BUY); ++i) f.sim->generate_event();
+    ASSERT_FALSE(f.engine().empty(Side::BUY));  // landed, so a cancel now takes time
+    constexpr std::uint64_t bid_id = (1ULL << 48) | 1, ask_id = (1ULL << 48) | 2;
+
+    auto md = make_md(bp - 50, ap - 50, 2, 2'000'000);
+    md.mm_fills.push_back({bid_id, 1, Side::BUY, bp, 3, 7, md.timestamp});
+    mm.on_market_data(md, *f.sim);  // max loss: cancels the bid, keeps selling 3
+    md = make_md(bp - 50, ap - 50, 3, 3'000'000);
+    md.mm_fills.push_back({ask_id, 2, Side::SELL, ap, 3, 0, md.timestamp});
+    mm.on_market_data(md, *f.sim);
+    EXPECT_EQ(mm.get_inventory(), 0);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::Breached);
+
+    // The bid filled before its cancel landed: sell that too, then stop.
+    md = make_md(bp - 50, ap - 50, 4, 4'000'000);
+    md.mm_fills.push_back({bid_id, 3, Side::BUY, bp, 7, 0, md.timestamp});
+    mm.on_market_data(md, *f.sim);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::Breached);
+    md = make_md(bp - 50, ap - 50, 5, 5'000'000);
+    md.mm_fills.push_back({(1ULL << 48) | 3, 4, Side::SELL, ap - 50, 7, 0, md.timestamp});
+    mm.on_market_data(md, *f.sim);
+    EXPECT_EQ(mm.get_inventory(), 0);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::KillSwitch);
+}
+
 TEST(MMQuoteAmend, quote_size_respects_exact_notional_headroom) {
     Fixture f;
     RiskConfig risk;

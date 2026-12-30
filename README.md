@@ -36,7 +36,9 @@ cmake --preset release && cmake --build --preset release
   - stale market data guard (judged when the next update arrives; off in ITCH replay, where a gap is just a quiet market)
   - max spread guard
   - cooldown-based recovery (a NaN input counts as a breach)
-  - kill-switch latch in `RiskManager` (`engage_kill_switch()` / `reset_kill_switch()`): unit-tested, but not yet wired to any rule, the CLI or the dashboard. Rules keep evaluating while killed, so a reset judges current results
+  - reduce-only mode: after a position, notional or drawdown breach, the maker quotes only the side that shrinks its position; any other breach pulls both quotes
+  - max loss: a drawdown breach does not recover. The maker reduces to flat, then the kill switch stops it for the rest of the run. A loss counts only while the book is two-sided and within the spread limit, so one bad quote cannot trigger the stop
+  - `engage_kill_switch()` / `reset_kill_switch()` for a manual stop, with no CLI or dashboard control yet. Rules keep evaluating while killed, so a reset judges current results, and it measures drawdown from the current PnL
 - Strategy interface with:
   - `heuristic` strategy
   - `avellaneda-stoikov` strategy with rolling volatility + OFI estimators, inventory-aware reservation price, dynamic spread, optional toxic-flow pullback
@@ -71,7 +73,7 @@ cmake --preset release && cmake --build --preset release
 
 **One market update through the maker**
 
-![Flowchart: book fills, remove own quotes from the book, check the market and the risk rules, then quote or cancel](docs/diagrams/market-update.png)
+![Flowchart: book fills, remove own quotes from the book, check the market and the risk rules, then quote, reduce the position or cancel](docs/diagrams/market-update.png)
 
 **Inside the matching engine**
 

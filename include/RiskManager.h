@@ -67,6 +67,13 @@ public:
     void record_cancel(std::chrono::system_clock::time_point ts);
 
     bool is_quoting_allowed() const;
+    // Breached only by our own position, notional or loss: quote just the side
+    // that shrinks the position. Any other breach pulls both quotes.
+    bool reduce_only() const {
+        return state_ == RiskState::Breached && inventory_breach_ && !market_breach_;
+    }
+    // A drawdown breach does not recover: reduce to flat, then engage the kill switch.
+    bool max_loss_hit() const { return max_loss_hit_; }
     RiskState current_state() const;
     const std::vector<RiskRuleResult>& last_results() const;
     double current_drawdown() const;
@@ -88,6 +95,9 @@ private:
 
     std::chrono::system_clock::time_point breach_timestamp_;
     bool breach_timestamp_set_ = false;
+    bool inventory_breach_ = false;  // since the last recovery or reset
+    bool market_breach_ = false;     // latest update: another rule, a NaN, or no usable spread
+    bool max_loss_hit_ = false;
 
     std::chrono::system_clock::time_point last_md_timestamp_;
     bool last_md_timestamp_set_ = false;

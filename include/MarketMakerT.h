@@ -119,11 +119,20 @@ public:
 
         risk_manager_.evaluate(accounting_, md, mid_dollars, last_bid_price_, last_ask_price_);
         if (!risk_manager_.is_quoting_allowed()) {
+            if (risk_manager_.reduce_only() && accounting_.position() != 0) {
+                update_quotes(md, simulator, /*reduce_only=*/true);
+                return;
+            }
             cancel_all_orders(simulator, md.timestamp);
+            // After a max loss, stop for good once flat with nothing left that could fill.
+            if (risk_manager_.max_loss_hit() && accounting_.position() == 0 &&
+                !active_orders_[0] && !active_orders_[1]) {
+                risk_manager_.engage_kill_switch();
+            }
             return;
         }
 
-        update_quotes(md, simulator);
+        update_quotes(md, simulator, /*reduce_only=*/false);
     }
 
     // End of run: book executions whose reports are still in flight, so the
@@ -263,7 +272,7 @@ private:
         }
     }
 
-    void update_quotes(const MarketDataEvent& md, MarketSimulator& simulator) {
+    void update_quotes(const MarketDataEvent& md, MarketSimulator& simulator, bool reduce_only) {
         Ticks best_bid = ex_bids_.front().price;
         Ticks best_ask = ex_asks_.front().price;
         double mid_dollars = instrument_.to_price(best_bid + best_ask) / 2.0;
@@ -305,9 +314,9 @@ private:
             }
         }
         const int bid_size = std::min({decision.bid_size, cfg.max_quote_size,
-                                       max_abs_pos - pos});
+                                       reduce_only ? -pos : max_abs_pos - pos});
         const int ask_size = std::min({decision.ask_size, cfg.max_quote_size,
-                                       max_abs_pos + pos});
+                                       reduce_only ? pos : max_abs_pos + pos});
         // Post-only quotes never cross the external touch; reprice one tick
         // back, as exchange post-only repricing does, and keep bid < ask.
         Ticks bid_price = std::min(decision.bid_price, best_ask - 1);
@@ -317,9 +326,11 @@ private:
             ask_price = std::max(bid_price + 1, best_bid + 1);
         }
 
-        // A size below the minimum pulls that side only.
+        // A size below the minimum pulls that side only. The last shares of a
+        // position being reduced may be fewer than that.
+        const int min_size = reduce_only ? 1 : cfg.min_quote_size;
         auto quote_side = [&](Side side, Ticks price, int qty) {
-            if (qty < cfg.min_quote_size) cancel_side(side, simulator, md.timestamp);
+            if (qty < min_size) cancel_side(side, simulator, md.timestamp);
             else apply_quote(side, price, qty, simulator, md.timestamp);
         };
         // Move the side that is moving away first, so the other side cannot

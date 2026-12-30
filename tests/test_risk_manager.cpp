@@ -287,9 +287,8 @@ TEST(RiskManager, test_spread_breach_with_position_warning_does_not_deadlock) {
     EXPECT_TRUE(rm.is_quoting_allowed());
 }
 
-// Only position rules may sit in Warning on recovery; a drawdown must fall
-// back to Normal, or quoting flaps on and off at the limit.
-TEST(RiskManager, test_drawdown_warning_still_blocks_recovery) {
+// A max loss is final: the price coming back does not restart quoting.
+TEST(RiskManager, drawdown_breach_does_not_recover) {
     RiskConfig cfg;
     cfg.max_drawdown = 100.0;
     cfg.max_net_position = 100000;
@@ -307,8 +306,40 @@ TEST(RiskManager, test_drawdown_warning_still_blocks_recovery) {
     EXPECT_EQ(rm.evaluate(acct, make_md(90.95, 91.05, offset_ms(6000), 3), 91.0),
               RiskState::Breached);
     acct.mark_to_market(96.0);  // drawdown 40: Normal
-    EXPECT_EQ(rm.evaluate(acct, make_md(95.95, 96.05, offset_ms(7000), 4), 96.0),
+    EXPECT_EQ(rm.evaluate(acct, make_md(95.95, 96.05, offset_ms(60000), 4), 96.0),
+              RiskState::Breached);
+    EXPECT_TRUE(rm.reduce_only());
+
+    // A reset accepts the loss and measures drawdown from there.
+    acct.on_fill(Side::SELL, T(89.0), 10, true);  // flat, drawdown 110
+    rm.evaluate(acct, make_md(88.95, 89.05, offset_ms(60001), 5), 89.0);
+    rm.engage_kill_switch();
+    rm.reset_kill_switch();
+    EXPECT_EQ(rm.evaluate(acct, make_md(88.95, 89.05, offset_ms(70000), 6), 89.0),
               RiskState::Normal);
+    EXPECT_NEAR(rm.current_drawdown(), 0.0, EPS);
+}
+
+TEST(RiskManager, only_our_own_breaches_allow_reducing) {
+    RiskConfig cfg;
+    cfg.max_net_position = 100;
+    cfg.max_stale_data_ms = 100000.0;
+    RiskManager rm(cfg);
+    Accounting acct(100000.0);
+    acct.on_fill(Side::BUY, T(100.0), 100, true);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.10, base_time()), 100.05), RiskState::Breached);
+    EXPECT_TRUE(rm.reduce_only());
+    // A wide spread on top pulls both quotes, but only while it lasts.
+    rm.evaluate(acct, make_md(100.0, 101.0, offset_ms(1), 2), 100.5);
+    EXPECT_FALSE(rm.reduce_only());
+    rm.evaluate(acct, make_md(100.0, 100.10, offset_ms(2), 3), 100.05);
+    EXPECT_TRUE(rm.reduce_only());
+    // Reduced in time, so it recovers; the next spread breach pulls both quotes.
+    acct.on_fill(Side::SELL, T(100.0), 90, true);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.10, offset_ms(6000), 4), 100.05), RiskState::Normal);
+    rm.evaluate(acct, make_md(100.0, 101.0, offset_ms(6001), 5), 100.5);
+    EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.10, offset_ms(6002), 6), 100.05), RiskState::Breached);
+    EXPECT_FALSE(rm.reduce_only());
 }
 
 // ============================================================
@@ -451,6 +482,7 @@ TEST(RiskManager, nan_input_fails_closed) {
     EXPECT_EQ(rm.evaluate(acct, make_md(100.0, 100.10, base_time()),
                           std::numeric_limits<double>::quiet_NaN()),
               RiskState::Breached);
+    EXPECT_FALSE(rm.reduce_only());
 }
 
 namespace {
@@ -501,6 +533,8 @@ TEST(RiskManager, stub_quote_does_not_set_the_profit_peak) {
         h.evaluate(0, 0);  // one-sided, still marked at the stub quote's mid
         EXPECT_EQ(h.calm(), RiskState::Normal);
         EXPECT_EQ(h.quote(40.0, 100.05), RiskState::Breached);  // a false loss passes too
+        EXPECT_EQ(h.evaluate(0, 0), RiskState::Breached);       // even marked there one-sided
+        EXPECT_FALSE(h.rm.max_loss_hit());
         EXPECT_EQ(h.calm(), RiskState::Normal);
     }
 }
