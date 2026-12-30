@@ -1,4 +1,4 @@
-// M11/2 per-component microbench: HeuristicStrategy::compute_quotes in
+// Per-component microbench: HeuristicStrategy::compute_quotes in
 // isolation, called on the concrete type (not through the Strategy vtable)
 // so the measured cost matches the devirtualized hot path the templated
 // MarketMakerT<S,L> compiles down to.

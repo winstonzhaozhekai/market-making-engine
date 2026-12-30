@@ -1,4 +1,4 @@
-// M10/2 wiring tests for SimulationMode::ItchReplay.
+// Wiring tests for SimulationMode::ItchReplay.
 //
 // Each test builds a tiny synthetic ITCH tape in-memory, writes it to a
 // temp file, points MarketSimulator at it, drives `generate_event()` and
@@ -426,7 +426,7 @@ TEST(ItchReplay, ThrowsOnNonZeroLatency) {
     EXPECT_THROW({ MarketSimulator s(cfg); }, std::runtime_error);
 }
 
-// ---- M10/3 MM queue-position-vs-ITCH interaction tests --------------
+// ---- MM queue-position-vs-ITCH interaction tests --------------------
 //
 // The tape names the historical order to debit. Price/time priority
 // determines whether a simulated quote also receives a fill.

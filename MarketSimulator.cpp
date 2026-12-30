@@ -71,10 +71,10 @@ MarketSimulator::MarketSimulator(const SimulationConfig& cfg)
         event_logger_ = std::make_unique<SpscMdLogger>(config.event_log_path);
     }
 
-    // M8: engage the discrete-event scheduler only when at least one stage
-    // has non-zero latency. The all-zero case stays on the M6/M7 fast path
-    // so the binary-log byte-equality + deterministic-replay invariants
-    // hold without the scheduler being able to perturb them.
+    // Engage the discrete-event scheduler only when at least one stage has
+    // non-zero latency. The all-zero case stays on the direct fast path, so
+    // the scheduler cannot perturb the binary-log byte-equality and
+    // deterministic-replay invariants.
     if (!config.all_latencies_zero()) {
         latency_.emplace(LatencyState{
             mme::StageSampler(config.feed_latency),
@@ -141,17 +141,16 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
 
     std::vector<uint64_t> withdrawn;
     if (itch_) {
-        // M10 ITCH replay: drive the matching engine off the next book-
+        // ITCH replay: drive the matching engine off the next book-
         // affecting message on the tape. Resting flow is ITCH; MM-resting
         // flow (kMmOrderTag) intermingles in the same engine FIFO and
         // can fill when an ITCH execution reaches its queue position.
         step_itch_replay(trades_buf_, mm_fills_buf_, withdrawn);
     } else if (qr_) {
-        // M9 QueueReactive path: brownian mid is skipped (price discovery
+        // QueueReactive path: brownian mid is skipped (price discovery
         // is implicit in HLR market-order-driven inside depletion +
-        // refill). All synthetic orders rest in the matching engine; the
-        // 20%-IOC stopgap is gone. MD level arrays are derived from
-        // engine depth below (M9/3).
+        // refill). All synthetic orders rest in the matching engine, and
+        // MD level arrays are derived from engine depth below.
         step_queue_reactive(trades_buf_, mm_fills_buf_);
     } else {
         if (volatility > 0.0) {
@@ -175,7 +174,7 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
         // level); `order_id` reports the time-priority-front maker so
         // consumers that want a representative id can pick it up. We cap
         // depth at the configured HLR level count under QueueReactive to
-        // keep MD shape close to the pre-M9 5-level convention; under
+        // keep MD shape close to the Legacy 5-level convention; under
         // ItchReplay we use the same cap so strategy contracts on
         // num_levels stay stable across modes.
         const std::size_t cap = static_cast<std::size_t>(config.hlr.num_levels);
@@ -407,7 +406,7 @@ void MarketSimulator::simulate_trade_activity(std::vector<Trade>& trades, std::v
             Ticks trade_price = sim_top_price;
             bool  route_to_engine = true;
 
-            // M8 queue-position model (Legacy-only path; QueueReactive
+            // Queue-position model (Legacy-only path; QueueReactive
             // never reaches this function — see produce_raw_md_event).
             // When latency is engaged, treat the synthetic LOB at
             // sim_top_price as having unlimited queued size with full
@@ -417,11 +416,11 @@ void MarketSimulator::simulate_trade_activity(std::vector<Trade>& trades, std::v
             // stale price even when MM is behind the displayed market —
             // produces an adverse-selection bump (more fills, worse
             // prices) at small latency that masks the monotone
-            // fill-rate-vs-feed-latency signal. M9's queue-reactive LOB
+            // fill-rate-vs-feed-latency signal. The queue-reactive LOB
             // subsumes this with explicit queue modeling, which is why
             // the gate is unreachable under QueueReactive.
             //
-            // Zero-latency Legacy keeps M6/M7 semantics verbatim so the
+            // Zero-latency Legacy routes every aggressor to the engine so the
             // binary-log byte-equality + deterministic-replay invariants
             // survive — the rule applies only when `latency_` is engaged.
             if (latency_) {
@@ -593,7 +592,7 @@ std::chrono::system_clock::time_point MarketSimulator::current_time() {
     return simulation_clock;
 }
 
-// ---- M9 queue-reactive LOB wiring ---------------------------------------
+// ---- Queue-reactive LOB wiring ------------------------------------------
 //
 // Synthetic-order bookkeeping invariant:
 //   qr_->bid_side.queue_at(i)  ==  sum of leaves_qty of resting synthetic
@@ -676,7 +675,7 @@ void MarketSimulator::init_queue_reactive() {
 
 void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
                                           std::vector<FillEvent>& mm_fills) {
-    constexpr std::int64_t kStepNs = 1000;  // 1 µs, matches M8 production step
+    constexpr std::int64_t kStepNs = 1000;  // 1 µs, matches the latency path's production step
     simulation_clock += std::chrono::duration_cast<std::chrono::system_clock::duration>(
         std::chrono::nanoseconds(kStepNs));
     const auto step_ts = simulation_clock;
@@ -837,12 +836,12 @@ void MarketSimulator::load_binary_event_log(const std::string& path) {
     }
 }
 
-// ---- M10 ITCH replay wiring ---------------------------------------------
+// ---- ITCH replay wiring -------------------------------------------------
 //
 // Engine-id discriminator:
 //   kMmOrderTag   (1 << 48)  — MM orders submitted via submit_order
-//   kSimOrderTag  (2 << 48)  — Legacy / M9 QueueReactive synthetic orders
-//   kItchOrderTag (4 << 48)  — ITCH tape replay orders (this milestone)
+//   kSimOrderTag  (2 << 48)  — Legacy / QueueReactive synthetic orders
+//   kItchOrderTag (4 << 48)  — ITCH tape replay orders
 //
 // MM queue position vs ITCH-resting orders falls out of the matching
 // engine's FIFO insertion order automatically: whoever called

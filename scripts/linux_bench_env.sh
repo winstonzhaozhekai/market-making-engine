@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# M11/5 — put a Linux box into a stable benchmarking state (and restore it).
+# Put a Linux box into a stable benchmarking state (and restore it).
 #
 # Usage:
 #   scripts/linux_bench_env.sh check      # report current state (no changes)

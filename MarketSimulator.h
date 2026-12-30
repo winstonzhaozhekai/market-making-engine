@@ -69,9 +69,9 @@ private:
     std::vector<Trade> trades_buf_;
     std::vector<FillEvent> mm_fills_buf_;
 
-    // ---- M8 per-stage latency state ------------------------------------
+    // ---- Per-stage latency state ---------------------------------------
     // Engaged only when !config.all_latencies_zero(); nullopt otherwise so
-    // the M6/M7 byte-equality fast path is preserved exactly.
+    // the zero-latency byte-equality fast path is preserved exactly.
     struct PendingOrder {
         Order     order;
         OrderType type;
@@ -109,7 +109,7 @@ private:
     };
     std::optional<LatencyState> latency_;
 
-    // ---- M9 queue-reactive LOB state -----------------------------------
+    // ---- Queue-reactive LOB state --------------------------------------
     // Engaged only when config.lob_model == LobModel::QueueReactive. The
     // HLR primitive (`include/QueueReactiveLob.h`) is the stochastic
     // generator; this struct owns the wiring state that maps emitted
@@ -137,7 +137,7 @@ private:
     };
     std::optional<QueueReactiveState> qr_;
 
-    // ---- M10 ITCH replay state -----------------------------------------
+    // ---- ITCH replay state ---------------------------------------------
     // Engaged only when `config.mode == SimulationMode::ItchReplay`. The
     // tape is loaded fully into memory on construction (small test tapes
     // are ~kB; a full Nasdaq trading day is multi-GB and would warrant an
@@ -165,7 +165,7 @@ private:
     std::optional<ItchReplayState> itch_;
 
     // Produces a fresh raw MD event at current simulation time. Used by
-    // both the zero-latency fast path (returned directly) and the M8 path
+    // both the zero-latency fast path (returned directly) and the latency path
     // (enqueued in feed_queue; mm_fills stripped + deferred via the scheduler).
     MarketDataEvent produce_raw_md_event();
     MarketDataEvent generate_event_with_latency();
@@ -176,12 +176,12 @@ private:
     void update_order_book();
     void simulate_trade_activity(std::vector<Trade>& trades, std::vector<FillEvent>& mm_fills);
 
-    // ---- M9 queue-reactive LOB helpers ---------------------------------
+    // ---- Queue-reactive LOB helpers ------------------------------------
     void init_queue_reactive();
     void step_queue_reactive(std::vector<Trade>&     trades,
                              std::vector<FillEvent>& mm_fills);
 
-    // ---- M10 ITCH replay helpers ---------------------------------------
+    // ---- ITCH replay helpers -------------------------------------------
     void init_itch_replay();
     // Applies the symbol's next book-affecting messages that share one exchange
     // timestamp (one matching event, e.g. every leg of a sweep) to the matching

@@ -58,8 +58,8 @@ double median_cancel_ns(std::size_t N) {
 // measured 5.3x), tight enough to fail clearly if cancel were O(N) (~100x).
 //
 // This is a property-style scaling check, not a published-ns benchmark.
-// Real microbench numbers land in M11 with core pinning and frequency
-// lock.
+// Real microbench numbers come from bench_matching with core pinning and
+// frequency lock.
 TEST(MatchingEngineScaling, cancel_is_o1_ish) {
     double t1k   = median_cancel_ns(1'000);
     double t10k  = median_cancel_ns(10'000);

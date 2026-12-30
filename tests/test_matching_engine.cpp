@@ -171,7 +171,7 @@ TEST(MatchingEngine, inventory_consistency) {
     EXPECT_EQ(net, 0);
 }
 
-// ---- New coverage: crossed-insert rejection (closes M2) ----------------
+// ---- Crossed-insert rejection ------------------------------------------
 
 TEST(MatchingEngine, post_only_crossed_buy_rejected) {
     MatchingEngine engine;

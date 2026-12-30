@@ -1,7 +1,7 @@
 #ifndef SPSC_LOGGER_H
 #define SPSC_LOGGER_H
 
-// Drop-on-full SPSC logger backing the M6 C3 closure. Implements the
+// Drop-on-full SPSC logger for engine events. Implements the
 // Logger interface; producer (MarketMaker hot path) encodes scalar-only
 // records onto a fixed-size stack buffer and pushes the bytes into an
 // SpscRing — no allocation, no I/O, no formatting on the producer thread.

@@ -16,7 +16,7 @@
 // Templated on the concrete strategy + logger so the compiler can
 // devirtualize compute_quotes / on_fill / on_sequence_gap / on_empty_book /
 // on_amend_rejected. `[[gnu::noinline]]` keeps the tick function as a
-// discoverable symbol under -O3 -flto so the M7 no-virtual-dispatch
+// discoverable symbol under -O3 -flto so the no-virtual-dispatch
 // disassembly check has something to point at. Without it the whole loop
 // gets inlined into main and we lose the symbol anchor.
 template <class StrategyT, class LoggerT>
@@ -89,8 +89,8 @@ int main(int argc, char* argv[]) {
     uint32_t lob_seed = 42;
     bool lob_seed_set = false;
     std::string strategy_name = "heuristic";
-    // Match the M9/6 SimulationConfig default. Pass `--lob-model legacy`
-    // to compare against the pre-M9 brownian-driven Legacy baseline.
+    // Match the SimulationConfig default. Pass `--lob-model legacy` to
+    // compare against the brownian-driven Legacy baseline.
     LobModel lob_model = LobModel::QueueReactive;
 
     for (int i = 1; i < argc; ++i) {

@@ -1,4 +1,4 @@
-// Unit tests for the M8 LatencyScheduler primitive: min-heap ordering,
+// Unit tests for the LatencyScheduler primitive: min-heap ordering,
 // stable tiebreaker on equal time_ns, clock advance on pop, reuse via
 // clear(), and per-stage sampler shape/determinism.
 

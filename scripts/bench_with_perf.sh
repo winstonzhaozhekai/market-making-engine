@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# M11/3 — run a bench binary under `perf stat` and emit a hardware-counter
+# Run a bench binary under `perf stat` and emit a hardware-counter
 # CSV section that splits with the same `# section: …` convention as the
 # bench binaries themselves.
 #
@@ -19,7 +19,7 @@
 #   BENCH_CPU=<n>   pin the workload to one core via `taskset -c`
 #   BENCH_RT=1      run SCHED_FIFO prio 99 via `chrt -r 99` (needs privilege)
 # Frequency lock / ASLR / perf_event_paranoid are the operator's job — see
-# scripts/linux_bench_env.sh (M11/5). This script only warns if the CPU
+# scripts/linux_bench_env.sh. This script only warns if the CPU
 # governor is not `performance`.
 #
 # Non-Linux or perf-absent hosts: prints a warning and exits 0 (no-op), so

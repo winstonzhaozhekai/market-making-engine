@@ -1,4 +1,4 @@
-// M11/2 per-component microbench: MatchingEngine hot path in isolation.
+// Per-component microbench: MatchingEngine hot path in isolation.
 //
 // Four sections, each timed per-call into an HDR histogram:
 //   add_order    — POST_ONLY rest into a one-sided (never-crossing) book

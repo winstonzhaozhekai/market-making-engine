@@ -124,9 +124,8 @@ private:
     //     from an executor handler or via `net::post(executor_, ...)`.
     // Because the `io_context` is run from a single thread (see
     // `WebSocketServer::run`), `stopping_` is effectively single-threaded and
-    // does not need to be atomic. Re-validate this invariant under TSan when
-    // the toolchain milestone (M2) lands; if the io_context ever runs on a
-    // thread pool, `stopping_` must become `std::atomic<bool>`.
+    // does not need to be atomic. If the io_context ever runs on a thread
+    // pool, `stopping_` must become `std::atomic<bool>`.
     bool stopping_ = false;
     bool allow_overlapping_ = false;
     std::atomic<bool> stop_requested_{false};

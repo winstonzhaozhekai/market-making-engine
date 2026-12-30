@@ -1,4 +1,4 @@
-// Wiring tests for the M9 QueueReactive LOB model: HLR primitive +
+// Wiring tests for the QueueReactive LOB model: HLR primitive +
 // MarketSimulator + MatchingEngine end-to-end. The primitive itself is
 // unit-tested in test_queue_reactive_lob.cpp; this file asserts the
 // wiring layer maintains its invariants:
@@ -10,7 +10,7 @@
 //   3. Synthetic-LOB activity produces trades + maintains a non-trivial
 //      book over a long simulation.
 //   4. Same lob_seed → reproducible event/engine trajectory.
-//   5. Legacy default path is byte-equal to pre-M9 behavior (proven by
+//   5. The Legacy path stays byte-equal and reproducible (proven by
 //      the existing test_determinism + test_binary_log_roundtrip — this
 //      file just sanity-checks that Legacy is unchanged when QueueReactive
 //      knobs are touched).
@@ -72,8 +72,7 @@ TEST(QueueReactiveSimulator, ConstructionSeedsEngineWithInitialQueue) {
 TEST(QueueReactiveSimulator, BookEvolvesUnderHLRDynamics) {
     // Override theta to a high-but-still-Bernoulli-valid rate so this
     // smoke test sees plenty of trades + inside depletion without
-    // running a million steps. Calibration of default HLR rates against
-    // the realism rubric is M9/4 work.
+    // running a million steps. It does not check the default HLR rates.
     SimulationConfig cfg = qr_base_config();
     cfg.hlr.theta_per_ns = 1.0e-6;  // ~1000/s/side
     MarketSimulator sim(cfg);
@@ -226,8 +225,8 @@ TEST(QueueReactiveSimulator, MdLevelsDerivedFromEngineState) {
 TEST(QueueReactiveSimulator, LobSeedAndHlrFieldsInertUnderLegacy) {
     // When lob_model is explicitly set to Legacy, touching lob_seed /
     // hlr fields must not perturb the run — those knobs route through
-    // the QueueReactive code path only. (After M9/6 the default flipped
-    // to QueueReactive, so this test now pins Legacy explicitly.)
+    // the QueueReactive code path only. (The default is
+    // QueueReactive, so this test pins Legacy explicitly.)
     SimulationConfig a;
     a.seed       = 1337;
     a.iterations = 0;

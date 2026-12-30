@@ -1,4 +1,4 @@
-// M11/2 per-component microbench: RiskManager::evaluate in isolation.
+// Per-component microbench: RiskManager::evaluate in isolation.
 //
 // One section: evaluate(acct, md, mark_price) timed per-call into an HDR
 // histogram. A representative top-of-book MarketDataEvent is built once;

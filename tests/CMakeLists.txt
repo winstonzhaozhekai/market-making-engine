@@ -44,7 +44,7 @@ mme_add_test(test_determinism         mme_core)
 mme_add_test(test_latency_monotonicity mme_core)
 mme_add_test(test_ws_protocol         mme_ws)
 
-# M7 done-when: release-build templated MarketMakerT<S,L> hot path has no
+# The release-build templated MarketMakerT<S,L> hot path has no
 # indirect-call (vtable dispatch) instructions inside the noinline
 # tick_once<...> wrappers in bench_engine. Release-only; the script is a
 # no-op pass on non-Linux/macOS or non-x86_64/arm64 hosts.

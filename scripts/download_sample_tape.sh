@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# M11/6 — fetch a real Nasdaq TotalView-ITCH 5.0 sample tape for the
+# Fetch a real Nasdaq TotalView-ITCH 5.0 sample tape for the
 # honest backtest the README publishes.
 #
 # Nasdaq publishes full trading-day samples at:

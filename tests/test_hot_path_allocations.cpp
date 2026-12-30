@@ -93,7 +93,7 @@ void run_zero_alloc_loop(LoggerT& logger, bool moving_quotes = false) {
     // matching engine that MM submits orders to. Pin to Legacy so we
     // don't seed synthetic orders into the pool during sim construction —
     // those allocations are before the guard window (and so wouldn't
-    // count) but pinning keeps the test's regime byte-equal to M5/M6/M7.
+    // count) but pinning keeps the setup minimal and stable.
     cfg.lob_model = LobModel::Legacy;
     MarketSimulator sim(cfg);
     Instrument ins = sim.instrument_meta();
@@ -171,7 +171,7 @@ TEST(HotPathAllocations, resubmitting_an_order_allocates_only_its_lookup_entry) 
     EXPECT_LE(allocations, kOrders);
 }
 
-// C3-proper invariant: routing the same hot path through the SPSC binary
+// Logging invariant: routing the same hot path through the SPSC binary
 // logger must not allocate either. Construction (ring buffer, drain
 // thread, file open + header write) happens outside the guard. Producer-
 // side encoding uses a stack buffer + try_push only.

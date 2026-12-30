@@ -1,7 +1,7 @@
 #ifndef MME_BENCH_COMMON_H
 #define MME_BENCH_COMMON_H
 
-// Shared helpers for the M11 per-component microbenches (bench_matching,
+// Shared helpers for the per-component microbenches (bench_matching,
 // bench_accounting, bench_risk, bench_strategy). Each microbench isolates
 // one hot-path operation, times it per-call with steady_clock into an HDR
 // histogram, and emits a multi-section CSV using the same `# section: …`

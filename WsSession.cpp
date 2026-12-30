@@ -401,7 +401,7 @@ bool WsSession::handle_set_command(const std::string& message) {
         return true;
     }
 
-    // Per-stage latency (M8). Each stage takes a distribution kind, a mean,
+    // Per-stage latency. Each stage takes a distribution kind, a mean,
     // and a stddev (only consulted by LogNormal). The frontend's single
     // legacy "latency" slider now drives `set_feed_latency_mean_ns`.
     auto handle_stage_mean = [&](const char* prefix,

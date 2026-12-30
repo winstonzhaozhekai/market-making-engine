@@ -6,9 +6,9 @@
 // CSV schema (stdout):
 //   feed_latency_mean_ns,fills,fills_per_1k_events
 //
-// Use case: validate the M8 done-when by sweeping `--feed-latency-mean-ns`
+// Use case: validate the latency model by sweeping `--feed-latency-mean-ns`
 // and showing the monotone decline that real-exchange backtests display
-// once the adverse-selection regime is cleared (M8/3 queue-position gate +
+// once the adverse-selection regime is cleared (queue-position gate +
 // volatility chosen so drift-over-lag is comparable to the synthetic LOB
 // spread).
 
@@ -109,11 +109,11 @@ void build_config(SimulationConfig& cfg, const Args& a, std::int64_t mean_ns) {
     cfg.volatility = a.volatility;
     cfg.quiet = true;
     cfg.latency_seed = a.latency_seed;
-    // The M8 monotone fill-rate-vs-feed-latency story is a brownian-
+    // The monotone fill-rate-vs-feed-latency decline is a brownian-
     // generator + 20%-IOC-counterparty property. Under QueueReactive the
     // curve is flat (synthetic FIFO time priority absorbs the aggressor
     // regardless of MM staleness). Pin to Legacy so this sweep reports
-    // the M8 narrative; use `bench_lob_realism` for QueueReactive sweeps.
+    // that decline; use `bench_lob_realism` for QueueReactive sweeps.
     cfg.lob_model = LobModel::Legacy;
     if (mean_ns == 0) {
         cfg.feed_latency.kind    = mme::LatencyDistribution::Zero;

@@ -9,7 +9,7 @@
 // `double` only crosses module boundaries (CLI, JSON, replay log, UI).
 using Ticks = std::int64_t;
 
-// Single-instrument design (D11). One Instrument value is constructed from
+// Single-instrument design. One Instrument value is constructed from
 // SimulationConfig and shared by reference to MatchingEngine, MarketSimulator,
 // MarketMaker, Accounting, RiskManager.
 struct Instrument {

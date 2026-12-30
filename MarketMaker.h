@@ -8,7 +8,7 @@
 // dispatch per strategy / logger call. That is the WsSession escape hatch.
 //
 // Bench / hot-path tests bypass this wrapper and instantiate MarketMakerT
-// on concrete final types, which devirtualizes the hot path. The M7
+// on concrete final types, which devirtualizes the hot path. The
 // no-virtual-dispatch CI check verifies that path.
 
 #include "MarketDataEvent.h"

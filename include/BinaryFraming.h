@@ -1,7 +1,7 @@
 #ifndef BINARY_FRAMING_H
 #define BINARY_FRAMING_H
 
-// Shared on-disk framing for the M6 binary logs (engine-event SpscLogger and
+// Shared on-disk framing for the binary logs (engine-event SpscLogger and
 // MarketDataEvent SpscMdLogger). Both produce files with the same 16-byte
 // header followed by length-prefixed, type-tagged records. Little-endian on
 // the wire — readers verify via the endian sentinel and refuse mismatches.

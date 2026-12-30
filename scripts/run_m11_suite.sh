@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# M11/5 — one-shot M11 benchmark suite. Builds the release binaries, runs
+# One-shot benchmark suite. Builds the release binaries, runs
 # every bench under perf, renders the engine flamegraph, and runs the
 # real-tape backtest when --tape is supplied.
 #
@@ -8,7 +8,7 @@
 #   scripts/run_m11_suite.sh [--iters N] [--events N] [--cpu N] [--rt]
 #                            [--tape PATH] [--symbol SYM] [--out DIR]
 #
-# Intended for the Linux metal box (M11/6). It also runs on a dev box: the
+# Intended for the Linux metal box. It also runs on a dev box: the
 # perf wrappers degrade to `available,0` and skip the SVG, so the CSV
 # scaffolding can be exercised anywhere. Real counters + flamegraph require
 # Linux perf_events.

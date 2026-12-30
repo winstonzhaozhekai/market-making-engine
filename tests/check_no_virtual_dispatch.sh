@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M7 done-when verification: assert that the release-build templated
+# Assert that the release-build templated
 # MarketMakerT<S,L> hot path has no indirect-call instructions (vtable
 # dispatch) inside the [[gnu::noinline]] tick_once symbols defined in
 # bench/bench_engine.cpp.

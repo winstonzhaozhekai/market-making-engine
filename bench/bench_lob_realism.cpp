@@ -1,4 +1,4 @@
-// M9/5 LOB realism benchmarks. Emits three CSV sections to stdout, each
+// LOB realism benchmarks. Emits three CSV sections to stdout, each
 // preceded by a `# section: …` comment line so consumers can split with
 // awk / pandas. A short progress summary lands on stderr.
 //
@@ -13,7 +13,7 @@
 // depletion occurs occasionally → spread varies, depth fluctuates).
 // The third uses a deep-book calibration where MM's stale quote at the
 // (still-current) inside joins synthetic FIFO time priority, which is
-// the regime where the M9 done-when #3 monotone-from-zero claim holds.
+// the regime where the monotone-from-zero claim holds.
 
 #include <chrono>
 #include <cstdint>

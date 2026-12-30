@@ -1,4 +1,4 @@
-// M11/2 per-component microbench: Accounting::on_fill in isolation.
+// Per-component microbench: Accounting::on_fill in isolation.
 //
 // One section: on_fill timed per-call into an HDR histogram. Fills
 // alternate BUY/SELL and maker/taker so the open/close, cost-basis and

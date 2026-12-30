@@ -1,4 +1,4 @@
-// M10/5 end-to-end ITCH replay backtest runner.
+// End-to-end ITCH replay backtest runner.
 //
 // Loads a Nasdaq TotalView-ITCH 5.0 binary tape, drives the matching
 // engine off the tape with one symbol filtered in, runs the MM strategy

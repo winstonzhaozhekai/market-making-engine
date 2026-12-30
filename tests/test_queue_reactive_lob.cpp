@@ -2,8 +2,8 @@
 // (`include/QueueReactiveLob.h`). The primitive is a pure stochastic
 // state machine emitting events — no engine, no Ticks, no chrono — so
 // these tests exercise it without touching MarketSimulator or
-// MatchingEngine. Wiring into the simulator + matching engine lands in
-// M9/2.
+// MatchingEngine. The wiring into the simulator + matching engine is
+// covered by test_queue_reactive_simulator.cpp.
 
 #include <gtest/gtest.h>
 
@@ -21,7 +21,7 @@ using mme::HLRSide;
 
 namespace {
 
-constexpr std::int64_t kProductionStepNs = 1000;  // 1 µs, M8-matched
+constexpr std::int64_t kProductionStepNs = 1000;  // 1 µs, matches the simulator
 
 }  // namespace
 
@@ -184,8 +184,8 @@ TEST(QueueReactiveLob, MarketOrderDecrementsLevelZeroWhenItFires) {
 TEST(QueueReactiveLob, LongRunQueueIsBoundedAndNonZero) {
     // Loose sanity for the default config: across many steps the mean q_0
     // is bounded away from 0 (arrivals dominate) and below some sane cap
-    // (cancels keep it finite). Exact calibration belongs in M9/4 against
-    // the realism tests; this is just "primitive doesn't degenerate".
+    // (cancels keep it finite). Exact calibration is not
+    // checked here; this is just "primitive doesn't degenerate".
     HLRConfig cfg;
     HLRSide bid(Side::BUY, cfg);
     std::mt19937_64 rng(0xC0FFEE);

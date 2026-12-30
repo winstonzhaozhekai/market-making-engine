@@ -5,7 +5,7 @@
 //   2. Realistic top-of-book queue depth — non-trivial distribution,
 //      not the Legacy decoration's 1..10 uniform.
 //   3. MM fill rate sensitive to quote price relative to top-of-book —
-//      under QueueReactive, the M8 adverse-selection bump disappears
+//      under QueueReactive, Legacy's adverse-selection bump disappears
 //      because synthetic makers at the inside (with time priority)
 //      absorb the aggressor flow before MM stale quotes can be hit.
 //      Concrete check: fills pooled over 8 LOB seeds at any feed latency
@@ -15,8 +15,7 @@
 // The shared `realism_config()` calibrates HLR rates for a deep-book,
 // high-aggressor-flow regime that gives the realism + sensitivity tests
 // a clean signal in 100k iterations. Default HLR rates from
-// `include/QueueReactiveLob.h` are deliberately quieter; tuning the
-// defaults against this rubric is M9/6's job after the test bar is set.
+// `include/QueueReactiveLob.h` are deliberately quieter.
 
 #include <gtest/gtest.h>
 
@@ -149,8 +148,8 @@ TEST(LobRealism, TopOfBookQueueDepthVariesNotDecoration) {
 }
 
 TEST(LobRealism, MmFillRateMonotoneFromZeroLatency) {
-    // Headline M9 done-when: under QueueReactive, MM fill count must
-    // not exhibit the M8 small-latency adverse-selection bump. One seed
+    // Headline property: under QueueReactive, MM fill count must not
+    // exhibit the Legacy small-latency adverse-selection bump. One seed
     // gives ~50 fills per run, so its count swings by several fills on
     // noise alone; pool 8 LOB seeds (~400 fills, ~5% noise) and require
     // no latency to lift the pool more than 10% above zero latency.

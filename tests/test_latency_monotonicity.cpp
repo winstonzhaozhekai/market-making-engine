@@ -1,4 +1,4 @@
-// M8 done-when: feed_latency sweep produces a monotonely-declining fill
+// A feed_latency sweep produces a monotonely-declining fill
 // rate in the regime where lag-induced drift is comparable to (or larger
 // than) the synthetic LOB spread.
 //
@@ -6,7 +6,7 @@
 // adverse-selection bump where stale-but-still-near-mid MM quotes get
 // picked off MORE often than zero-lag quotes (real HFT physics — the
 // "picked off slowly" regime). The bump is real and would not survive
-// M9's queue-reactive LOB. The test brackets the *post-peak* monotone
+// the queue-reactive LOB. The test brackets the *post-peak* monotone
 // region [100µs..2ms] at vol=0.005 so the assertion measures the gate's
 // dominant effect: increasingly stale MM quotes more often miss the
 // market entirely, so fill count strictly decreases.
@@ -57,10 +57,10 @@ SimulationConfig make_sweep_config(std::int64_t feed_mean_ns) {
     cfg.latency_seed = 0xC0FFEEu;
     cfg.feed_latency.kind    = mme::LatencyDistribution::Constant;
     cfg.feed_latency.mean_ns = feed_mean_ns;
-    // M8 monotone decline is a property of the brownian-driven Legacy
-    // generator + 20%-IOC counterparty + M8 queue-position gate. Under
-    // QueueReactive the decline becomes flat (see M9/4 LobRealism); pin
-    // here so the M8 regression test stays on the path it was written for.
+    // The monotone decline is a property of the brownian-driven Legacy
+    // generator + 20%-IOC counterparty + queue-position gate. Under
+    // QueueReactive the decline becomes flat (see the LobRealism tests);
+    // pin here so this regression test stays on the path it was written for.
     cfg.lob_model = LobModel::Legacy;
     return cfg;
 }

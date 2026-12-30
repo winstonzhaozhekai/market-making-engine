@@ -155,7 +155,7 @@ TEST(Accounting, test_accounting_identity) {
     EXPECT_NEAR(acct.total_pnl(), acct.realized_pnl(), EPS);
 }
 
-// C7 regression: on_fill must NOT overwrite mark price with the fill price.
+// Regression: on_fill must NOT overwrite mark price with the fill price.
 TEST(Accounting, test_c7_on_fill_does_not_overwrite_mark) {
     Accounting acct(100000.0);
     acct.on_fill(Side::BUY, T(100.0), 10, true);
@@ -167,7 +167,7 @@ TEST(Accounting, test_c7_on_fill_does_not_overwrite_mark) {
     EXPECT_NEAR(acct.unrealized_pnl(), 65.0, EPS);
 }
 
-// C7 + flat-position invariant: position->0 implies unrealized = 0 exactly.
+// Flat-position invariant: position->0 implies unrealized = 0 exactly.
 TEST(Accounting, test_c7_flat_position_zeroes_unrealized) {
     Accounting acct(100000.0);
     acct.on_fill(Side::BUY, T(100.0), 10, true);
@@ -179,7 +179,7 @@ TEST(Accounting, test_c7_flat_position_zeroes_unrealized) {
     EXPECT_NEAR(acct.cost_basis(), 0.0, EPS);
 }
 
-// m13 codification: cost_basis returns to exactly 0.0 after position flat.
+// cost_basis returns to exactly 0.0 after position flat.
 TEST(Accounting, test_cost_basis_flat_invariant_under_partial_closes) {
     Accounting acct(100000.0);
     acct.on_fill(Side::BUY, T(100.0), 1000, true);
@@ -187,7 +187,7 @@ TEST(Accounting, test_cost_basis_flat_invariant_under_partial_closes) {
         // Prices wander around 100.00 within a few ticks. At tick_size=0.01,
         // values like 100.001 snap to 10000 ticks; values like 100.006 snap to
         // 10001 ticks — still exercises the cost-basis invariant under mixed
-        // closing prices, which is what m13 codifies.
+        // closing prices, which is what this test pins.
         double p = 100.0 + (i % 7) * 0.001;
         acct.on_fill(Side::SELL, T(p), 1, true);
     }

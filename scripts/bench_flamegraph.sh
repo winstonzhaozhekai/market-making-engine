@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# M11/4 — record a bench binary with `perf record` and render a flamegraph
+# Record a bench binary with `perf record` and render a flamegraph
 # SVG via the vendored FlameGraph scripts (third_party/FlameGraph, pinned).
 #
 # Usage:
