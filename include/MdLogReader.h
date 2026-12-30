@@ -70,11 +70,13 @@ public:
                 throw std::runtime_error("MdLogReader: malformed RUN_META payload");
             }
             const uint16_t n = mme_log::take<uint16_t>(p);
-            if (sizeof(uint16_t) + n > payload_len) {
-                throw std::runtime_error("MdLogReader: malformed RUN_META string");
+            if (sizeof(uint16_t) + n + 1u + sizeof(double) != payload_len) {
+                throw std::runtime_error("MdLogReader: malformed RUN_META payload");
             }
             recorded_strategy_.assign(p, p + n);
-            recorded_with_latency_ = sizeof(uint16_t) + n < payload_len && p[n] != 0;
+            p += n;
+            recorded_with_latency_ = mme_log::take<uint8_t>(p) != 0;
+            recorded_maker_rebate_ = mme_log::take<double>(p);
             return next();
         }
         if (rec_type == mme_log::RecordType::RUN_END) {
@@ -103,6 +105,7 @@ public:
 
     const std::string& recorded_strategy() const { return recorded_strategy_; }
     bool recorded_with_latency() const { return recorded_with_latency_; }
+    double recorded_maker_rebate() const { return recorded_maker_rebate_; }
 
 private:
     static std::chrono::system_clock::time_point ts_from_ns(int64_t ns) {
@@ -211,6 +214,7 @@ private:
     std::vector<char> scratch_;
     std::string recorded_strategy_;
     bool recorded_with_latency_ = false;
+    double recorded_maker_rebate_ = 0.0;
     bool ended_ = false;
 };
 

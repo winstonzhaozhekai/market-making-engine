@@ -154,6 +154,8 @@ function MetricsPanel({ run }) {
           <div><strong>Total PnL</strong><span>{formatMetric(summary.total_pnl, 'currency')}</span></div>
           <div><strong>Realized PnL</strong><span>{formatMetric(summary.realized_pnl, 'currency')}</span></div>
           <div><strong>Unrealized PnL</strong><span>{formatMetric(summary.unrealized_pnl, 'currency')}</span></div>
+          <div><strong>Rebates</strong><span>{formatMetric(summary.rebates, 'currency')}</span></div>
+          <div><strong>Risk State</strong><span>{summary.risk_state || 'N/A'}</span></div>
           <div><strong>Drawdown</strong><span>{formatMetric(summary.drawdown, 'currency')}</span></div>
           <div><strong>Throughput</strong><span>{formatMetric(summary.throughput_eps, 'number')} evt/s</span></div>
           <div><strong>Total Fills</strong><span>{formatMetric(summary.total_fills, 'int')}</span></div>

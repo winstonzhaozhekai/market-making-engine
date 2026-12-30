@@ -144,6 +144,7 @@ void print_usage() {
               << "  --mode <name>       simulate|replay (default: simulate)\n"
               << "  --lob-model <name>  queue_reactive|legacy (default: queue_reactive)\n"
               << "  --strategy <name>   heuristic|avellaneda-stoikov (default: heuristic)\n"
+              << "  --maker-rebate <f>  Rebate in dollars per share filled (default: 0)\n"
               << "  --seed <n>          RNG seed (default: 42)\n"
               << "  --lob-seed <n>      Override Queue-Reactive LOB RNG seed (default: --seed)\n"
               << "  --iterations <n>    Number of events to process (default: 50000)\n"
@@ -180,6 +181,7 @@ bool read_arg_value(int argc, char* argv[], int& i, std::string& out) {
 
 std::string strategy_name = "heuristic";
 std::string engine_log_path;
+double maker_rebate = 0.0;
 
 // True when two paths name the same file, including through links or `..`.
 bool same_file(const std::string& a, const std::string& b) {
@@ -208,6 +210,12 @@ SimulationConfig parse_args(int argc, char* argv[]) {
                 throw std::invalid_argument("Invalid --strategy value: " + value + " (expected heuristic|avellaneda-stoikov)");
             }
             strategy_name = value;
+        } else if (arg == "--maker-rebate") {
+            if (!read_arg_value(argc, argv, i, value)) {
+                throw std::invalid_argument("--maker-rebate requires a value");
+            }
+            maker_rebate = parse_double_strict(value, "--maker-rebate");
+            if (maker_rebate < 0.0) throw std::invalid_argument("--maker-rebate must be >= 0");
         } else if (arg == "--lob-model") {
             if (!read_arg_value(argc, argv, i, value)) {
                 throw std::invalid_argument("--lob-model requires a value");
@@ -404,7 +412,7 @@ int main(int argc, char* argv[]) {
             mm_logger = std::make_unique<StdoutLogger>();
         }
         MarketMaker mm(instrument, risk_cfg, std::move(strategy),
-                       std::move(mm_logger));
+                       std::move(mm_logger), maker_rebate);
 
         int processed = 0;
         int64_t last_sequence = 0;

@@ -9,6 +9,7 @@ const DEFAULT_RUN_CONFIG = {
   strategy: 'heuristic',
   iterations: '50000',
   feedLatencyUs: '0',
+  makerRebate: '0',
   maxNetPosition: '1000',
   maxNotionalExposure: '500000',
   maxDrawdown: '10000',
@@ -33,6 +34,7 @@ function normalizeRunConfig(config) {
     strategy: config.strategy === 'avellaneda-stoikov' ? 'avellaneda-stoikov' : 'heuristic',
     iterations: Math.max(1, Math.floor(toFiniteNumber(config.iterations, 50000))),
     feedLatencyUs: Math.max(0, Math.floor(toFiniteNumber(config.feedLatencyUs, 0))),
+    makerRebate: Math.max(0, toFiniteNumber(config.makerRebate, 0)),
     maxNetPosition: Math.max(1, Math.floor(toFiniteNumber(config.maxNetPosition, 1000))),
     maxNotionalExposure: Math.max(1, toFiniteNumber(config.maxNotionalExposure, 500000)),
     maxDrawdown: Math.max(1, toFiniteNumber(config.maxDrawdown, 10000)),
@@ -116,6 +118,7 @@ function App() {
     const feedLatencyNs = config.feedLatencyUs * 1000;
     wsRef.current.send(`set_feed_latency_dist:${feedLatencyNs > 0 ? 'constant' : 'zero'}`);
     wsRef.current.send(`set_feed_latency_mean_ns:${feedLatencyNs}`);
+    wsRef.current.send(`set_maker_rebate:${config.makerRebate}`);
     wsRef.current.send(`set_max_net_position:${config.maxNetPosition}`);
     wsRef.current.send(`set_max_notional_exposure:${config.maxNotionalExposure}`);
     wsRef.current.send(`set_max_drawdown:${config.maxDrawdown}`);

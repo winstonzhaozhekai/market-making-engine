@@ -29,7 +29,7 @@
 namespace mme_log {
 
 constexpr uint32_t kMagic       = 0x4C454D4D;  // 'MMEL' little-endian
-constexpr uint16_t kVersion     = 2;  // 2: MD logs end with a RUN_END record
+constexpr uint16_t kVersion     = 3;  // 3: RUN_META carries the maker rebate; a max loss exits the position
 constexpr std::size_t kMaxRecordBytes = 8u * 1024u;  // framed MD record cap
 constexpr uint16_t kEndianSig   = 0xCAFE;
 constexpr std::size_t kHeaderBytes = 16;

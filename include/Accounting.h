@@ -33,12 +33,15 @@ public:
         double notional = price * qty;
 
         double fee = notional * (fees_.fee_bps / 10000.0);
+        double rebate = 0.0;
         if (is_maker) {
-            total_rebates_ += fees_.maker_rebate_per_share * qty;
+            rebate = fees_.maker_rebate_per_share * qty;
         } else {
             fee += fees_.taker_fee_per_share * qty;
         }
         total_fees_ += fee;
+        total_rebates_ += rebate;
+        cash_ += rebate - fee;
 
         if (side == Side::BUY) {
             cash_ -= notional;

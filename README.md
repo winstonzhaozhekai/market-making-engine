@@ -27,7 +27,7 @@ cmake --preset release && cmake --build --preset release
 - Replay mode from event log (`--mode replay --replay <path>`)
 - Matching engine with price-time priority, partial/full fills, cancel flow
 - Order lifecycle states (`NEW`, `ACKNOWLEDGED`, `PARTIALLY_FILLED`, `FILLED`, `CANCELED`, `REJECTED`, `PENDING_CANCEL`)
-- Accounting with realized/unrealized PnL, cost basis, avg entry, fees/rebates, gross/net exposure
+- Accounting with realized/unrealized PnL, cost basis, avg entry, maker rebates (`--maker-rebate`, 0 by default), gross/net exposure
 - Risk engine with:
   - max net position
   - max notional exposure
@@ -54,7 +54,7 @@ cmake --preset release && cmake --build --preset release
   - heartbeat ping + inactivity timeout
   - versioned outbound schema (`schema_version`)
 - Frontend analysis UI:
-  - run controls (seed, strategy, run length, latency, key risk limits)
+  - run controls (seed, strategy, run length, latency, maker rebate, key risk limits)
   - single-run and queued A/B comparison mode
   - charts for inventory, spread, PnL, drawdown
   - capped/virtualized log view for long runs
@@ -66,7 +66,7 @@ cmake --preset release && cmake --build --preset release
 - `MarketSimulator`: Generates LOB snapshots/trades, routes simulated aggressive flow into `MatchingEngine`, supports log write/replay.
 - `MatchingEngine`: Stores MM resting orders and matches incoming flow with price-time priority.
 - `MarketMaker`: Consumes market data, processes fills, marks to market, evaluates risk, and quotes via pluggable strategy.
-- `Accounting`: Source of truth for position, cost basis, PnL, fees/rebates, exposures.
+- `Accounting`: Source of truth for position, cash, cost basis, PnL, rebates, exposures.
 - `RiskManager`: Rule engine + state machine (`Normal`, `Warning`, `Breached`, `KillSwitch`).
 - `WsSession`/`WebSocketServer`: Per-client simulation sessions and streaming updates.
 - `frontend/`: React dashboard for run control and post-trade analytics.
@@ -117,6 +117,7 @@ Key options:
 - `--strategy heuristic|avellaneda-stoikov`
 - `--seed <n>`
 - `--iterations <n>`
+- `--maker-rebate <dollars per share>`: paid on every fill, since the maker only posts passive quotes. Default 0. PnL includes it, so it also moves the drawdown and can change when the maker is allowed to quote.
 - Per-stage latency: `--feed-latency-dist {zero|constant|exponential|lognormal}`, `--feed-latency-mean-ns <int>`, `--feed-latency-stddev-ns <int>`, and the same triplet for `--ack-latency-*` and `--matching-latency-*`. All default to `zero` (byte-equal deterministic-replay path). Mean and stddev may not exceed 100 ms, and a single draw is capped at 1 s, because every update in flight is held in memory.
 - `--latency-seed <uint>` — RNG seed for latency draws, independent from `--seed`
 - `--event-log <path>`
@@ -139,7 +140,7 @@ Event log + replay:
 ./build/release/market_maker_simulator --mode replay --replay /tmp/mm.log --iterations 1000 --quiet
 ```
 
-Replay plays back the recorded run and must use the strategy that recorded it. It assumes zero latency: logs recorded with any non-zero latency, and latency flags passed in replay mode, are refused. A log ends with a record of how many events the recorder dropped; replay refuses a log that dropped any or lacks that record (an interrupted recording), and logs from older format versions. `--engine-log` may not name the replay input or the event log.
+Replay plays back the recorded run and must use the strategy and maker rebate that recorded it. It assumes zero latency: logs recorded with any non-zero latency, and latency flags passed in replay mode, are refused. A log ends with a record of how many events the recorder dropped; replay refuses a log that dropped any or lacks that record (an interrupted recording), and logs from older format versions. `--engine-log` may not name the replay input or the event log.
 
 Sweep feed latency (lognormal, 50 µs mean, 25 µs stddev) to see fill-rate degrade:
 
@@ -184,11 +185,12 @@ Inbound commands:
 - `set_max_net_position:<int>`
 - `set_max_notional_exposure:<double>`
 - `set_max_drawdown:<double>`
+- `set_maker_rebate:<double>`
 
 Outbound message types (all include `schema_version`):
 - `status`
 - `error`
-- `simulation_update` with top-of-book/trades plus metrics (PnL, drawdown, exposure, fills, throughput, risk state, strategy)
+- `simulation_update` with top-of-book/trades plus metrics (PnL, rebates, drawdown, exposure, fills, throughput, risk state, strategy)
 
 ## Tests
 
@@ -236,7 +238,7 @@ To measure moving a resting quote between price levels, run `bench_matching` and
 
 In ITCH replay, the maker sees one update per exchange timestamp: all of the symbol's messages that share it (for example every leg of a sweep) apply before the strategy runs. Each recorded execution debits its named historical order. Trade prints use the recorded size and time, with prices rounded to the nearest positive tick on the configured grid. A simulated quote ahead in price/time priority can fill on a standard order execution (`E`). A historical add or replace that locks or crosses simulated quotes fills them first, in price/time order at the quotes' own prices, up to its displayed size; what is left of a crossed quote is withdrawn, and the historical order still rests in full (no market impact). These fills print no tape trade. A trading halt (`H`, or a Nasdaq operational halt `h`) pulls simulated quotes and rejects new ones until trading resumes; the reopening cross is not modelled. In latency simulations, a cancel or replace of an order already at the exchange lands after the ack delay. Replaces carry the order's new total quantity, so shares that executed meanwhile count against it (FIX/OUCH semantics). Fills, rejects and cancel confirmations return in order after the execution-report delay; the maker keeps a cancelled order as exposure and requotes that side only after its final report.
 
-The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. The midpoint, PnL marks and markouts use the book without the maker's own quotes; an empty midpoint means that book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape. `edge_pretrade_dollars` sums each fill against the midpoint just before the update that filled it. `pnl_premarket`, `pnl_rth` and `pnl_postmarket` split PnL at 09:30 and 16:00 ET.
+The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. The midpoint, PnL marks and markouts use the book without the maker's own quotes; an empty midpoint means that book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape. `final_total_pnl` includes `rebates` (set with `--maker-rebate`), and `risk_state` is the state at the end of the tape. `edge_pretrade_dollars` sums each fill against the midpoint just before the update that filled it. `pnl_premarket`, `pnl_rth` and `pnl_postmarket` split PnL at 09:30 and 16:00 ET.
 
 ## Repository Map
 

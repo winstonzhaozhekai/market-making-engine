@@ -52,9 +52,10 @@ public:
     // Non-owning. Caller must keep *strategy and *logger alive for the
     // lifetime of this MarketMakerT.
     MarketMakerT(Instrument instrument, const RiskConfig& cfg,
-                 StrategyT* strategy, LoggerT* logger)
+                 StrategyT* strategy, LoggerT* logger, double maker_rebate_per_share = 0.0)
         : instrument_(instrument),
-          accounting_(instrument, kInitialCapital),
+          maker_rebate_per_share_(maker_rebate_per_share),
+          accounting_(instrument, kInitialCapital, FeeSchedule{maker_rebate_per_share, 0.0, 0.0}),
           risk_manager_(instrument, cfg),
           strategy_(strategy),
           logger_(logger) {
@@ -64,7 +65,7 @@ public:
 
     void on_market_data(const MarketDataEvent& md, MarketSimulator& simulator) {
         if (last_processed_sequence_ == 0) {
-            simulator.bind_strategy(strategy_->name());
+            simulator.bind_strategy(strategy_->name(), maker_rebate_per_share_);
         } else if (md.sequence_number <= last_processed_sequence_) {
             // A redelivered or out-of-order update: its fills are already booked.
             logger_->on_sequence_gap(md.sequence_number - last_processed_sequence_ - 1);
@@ -164,7 +165,7 @@ public:
         std::cout << "Avg Entry Price: $" << accounting_.avg_entry_price() << std::endl;
         std::cout << "Realized PnL: $" << accounting_.realized_pnl() << std::endl;
         std::cout << "Unrealized PnL: $" << accounting_.unrealized_pnl() << std::endl;
-        std::cout << "Total PnL: $" << accounting_.total_pnl() << std::endl;
+        std::cout << "Gross PnL: $" << accounting_.total_pnl() << std::endl;
         std::cout << "Fees: $" << accounting_.total_fees() << std::endl;
         std::cout << "Rebates: $" << accounting_.total_rebates() << std::endl;
         std::cout << "Net PnL: $" << accounting_.net_pnl() << std::endl;
@@ -401,6 +402,7 @@ private:
     Ticks last_ask_price_ = 0;
     bool has_last_event_ = false;
     bool two_sided_ = false;
+    double maker_rebate_per_share_;
     Accounting accounting_;
     RiskManager risk_manager_;
     StrategyT* strategy_;

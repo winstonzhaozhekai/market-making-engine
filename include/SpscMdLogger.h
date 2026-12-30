@@ -78,15 +78,16 @@ public:
 
     uint64_t drops() const { return ring_.drops() + oversized_drops_.load(std::memory_order_relaxed); }
 
-    // Payload: strategy name, then a latency flag byte (absent in older logs).
-    void log_run_meta(const std::string& strategy_name, bool with_latency) {
+    // Payload: strategy name, a latency flag byte, then the maker rebate as f64.
+    void log_run_meta(const std::string& strategy_name, bool with_latency, double maker_rebate_per_share) {
         if (strategy_name.size() > 256) return;
         const uint32_t payload_len =
-            static_cast<uint32_t>(sizeof(uint16_t) + strategy_name.size() + 1u);
-        char buf[sizeof(uint32_t) + 1u + sizeof(uint16_t) + 256 + 1u];
+            static_cast<uint32_t>(sizeof(uint16_t) + strategy_name.size() + 1u + sizeof(double));
+        char buf[sizeof(uint32_t) + 1u + sizeof(uint16_t) + 256 + 1u + sizeof(double)];
         char* w = mme_log::write_record_header(buf, mme_log::RecordType::RUN_META, payload_len);
         write_string(w, strategy_name);
         mme_log::put<uint8_t>(w, with_latency ? 1 : 0);
+        mme_log::put<double>(w, maker_rebate_per_share);
         ring_.try_push(buf, mme_log::framed_size(payload_len));
     }
 

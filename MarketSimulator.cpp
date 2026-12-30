@@ -803,7 +803,7 @@ void MarketSimulator::step_queue_reactive(std::vector<Trade>&     trades,
     }
 }
 
-void MarketSimulator::bind_strategy(const char* strategy_name) {
+void MarketSimulator::bind_strategy(const char* strategy_name, double maker_rebate_per_share) {
     const std::string name = strategy_name ? strategy_name : "";
     maker_bound_ = true;
     if (config.mode == SimulationMode::Replay) {
@@ -812,10 +812,17 @@ void MarketSimulator::bind_strategy(const char* strategy_name) {
                 "Replay strategy mismatch: log recorded with '" + recorded_strategy_ +
                 "', replaying with '" + name + "'");
         }
+        // Rebates move the drawdown, which decides when the maker may quote.
+        if (!recorded_strategy_.empty() && recorded_maker_rebate_ != maker_rebate_per_share) {
+            throw std::runtime_error(
+                "Replay rebate mismatch: log recorded with a maker rebate of " +
+                std::to_string(recorded_maker_rebate_) + ", replaying with " +
+                std::to_string(maker_rebate_per_share));
+        }
         return;
     }
     if (event_logger_ && !name.empty()) {
-        event_logger_->log_run_meta(name, latency_.has_value());
+        event_logger_->log_run_meta(name, latency_.has_value(), maker_rebate_per_share);
     }
 }
 
@@ -831,6 +838,7 @@ void MarketSimulator::load_binary_event_log(const std::string& path) {
             "delayed order state that replay cannot reproduce. Record without latency to replay.");
     }
     recorded_strategy_ = reader.recorded_strategy();
+    recorded_maker_rebate_ = reader.recorded_maker_rebate();
     if (!replay_events.empty()) {
         sequence_number = replay_events.back().sequence_number;
         simulation_clock = replay_events.back().timestamp;

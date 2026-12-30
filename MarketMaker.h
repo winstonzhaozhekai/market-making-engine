@@ -29,10 +29,10 @@ class MarketMaker {
 public:
     explicit MarketMaker(Instrument instrument = Instrument{});
     MarketMaker(Instrument instrument, const RiskConfig& cfg);
-    MarketMaker(Instrument instrument, const RiskConfig& cfg, std::unique_ptr<Strategy> strategy);
     MarketMaker(Instrument instrument, const RiskConfig& cfg,
                 std::unique_ptr<Strategy> strategy,
-                std::unique_ptr<Logger> logger);
+                std::unique_ptr<Logger> logger = nullptr,
+                double maker_rebate_per_share = 0.0);
 
     void on_market_data(const MarketDataEvent& md, MarketSimulator& simulator) {
         impl_.on_market_data(md, simulator);

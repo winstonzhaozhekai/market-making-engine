@@ -50,6 +50,7 @@ struct Args {
     std::string   report_path;          // empty → stdout
     int           max_events  = 0;      // 0 = run until tape exhausted
     std::uint32_t seed        = 42;
+    double        maker_rebate = 0.0;   // dollars per share
 };
 
 [[noreturn]] void usage(const char* prog) {
@@ -57,7 +58,7 @@ struct Args {
         << "Usage: " << prog
         << " --tape <path> --symbol <8-char> "
         << "[--strategy heuristic|avellaneda-stoikov] "
-        << "[--max-events N] [--report-path out.csv] [--seed 42]\n";
+        << "[--max-events N] [--report-path out.csv] [--seed 42] [--maker-rebate 0.0]\n";
     std::exit(2);
 }
 
@@ -81,6 +82,12 @@ Args parse_args(int argc, char* argv[]) {
         else if (arg == "--max-events")  a.max_events  = std::stoi(take());
         else if (arg == "--seed")        a.seed        =
             static_cast<std::uint32_t>(std::stoul(take()));
+        else if (arg == "--maker-rebate") {
+            const std::string raw = take();
+            std::size_t used = 0;
+            a.maker_rebate = std::stod(raw, &used);
+            if (used != raw.size() || !std::isfinite(a.maker_rebate) || a.maker_rebate < 0.0) usage(argv[0]);
+        }
         else                              usage(argv[0]);
     }
     if (a.tape_path.empty() || a.symbol.empty()) usage(argv[0]);
@@ -95,7 +102,8 @@ void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
                  const char* strategy_name,
                  double final_pnl, int final_inventory,
                  double tick_size, std::int64_t events_processed,
-                 double edge_pretrade, double pnl_at_open, double pnl_at_close) {
+                 double edge_pretrade, double pnl_at_open, double pnl_at_close,
+                 double rebates, const char* risk_state) {
     out << "# section: pnl_trace\n";
     out << "ts_ns,total_pnl,mid\n";
     out << std::setprecision(15);
@@ -124,6 +132,7 @@ void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
     out << "strategy,"              << strategy_name                   << '\n';
     out << "events_processed,"      << events_processed                << '\n';
     out << "final_total_pnl,"       << final_pnl                       << '\n';
+    out << "rebates,"               << rebates                         << '\n';
     out << "final_inventory,"       << final_inventory                 << '\n';
     out << "fills_count,"           << bm.fills_count()                << '\n';
     out << "quotes_posted,"         << bm.quotes_posted()              << '\n';
@@ -137,6 +146,7 @@ void emit_report(std::ostream& out, const mme::BacktestMetrics& bm,
     out << "pnl_rth,"               << pnl_at_close - pnl_at_open      << '\n';
     out << "pnl_postmarket,"        << final_pnl - pnl_at_close        << '\n';
     out << "tick_size,"             << tick_size                       << '\n';
+    out << "risk_state,"            << risk_state                      << '\n';
 }
 
 template <class StrategyT>
@@ -157,7 +167,7 @@ int run_replay(const Args& args, StrategyT& strategy) {
     // A recorded tape cannot go stale: a long gap is a quiet market.
     risk_cfg.max_stale_data_ms = std::numeric_limits<double>::infinity();
     mme::MarketMakerT<StrategyT, NullLogger> mm(
-        simulator.instrument_meta(), risk_cfg, &strategy, &logger);
+        simulator.instrument_meta(), risk_cfg, &strategy, &logger, args.maker_rebate);
 
     mme::BacktestMetrics metrics;
 
@@ -232,6 +242,8 @@ int run_replay(const Args& args, StrategyT& strategy) {
               << "  quotes_posted:       " << metrics.quotes_posted()  << "\n"
               << "  fill_rate:           " << metrics.fill_rate()      << "\n"
               << "  final_total_pnl:     $" << mm.get_total_pnl()      << "\n"
+              << "  rebates:             $" << mm.get_rebates()        << "\n"
+              << "  risk_state:          " << mme::risk_state_str(mm.get_risk_state()) << "\n"
               << "  final_inventory:     " << mm.get_inventory()       << " shares\n"
               << "  max_drawdown:        $" << metrics.max_drawdown()  << "\n"
               << "  sharpe_annualized:   " << metrics.sharpe_annualized() << "\n"
@@ -244,7 +256,8 @@ int run_replay(const Args& args, StrategyT& strategy) {
     if (args.report_path.empty()) {
         emit_report(std::cout, metrics, strategy.name(), mm.get_total_pnl(),
                     mm.get_inventory(), cfg.tick_size, loop_count,
-                    edge_pretrade, pnl_at_open, pnl_at_close);
+                    edge_pretrade, pnl_at_open, pnl_at_close,
+                    mm.get_rebates(), mme::risk_state_str(mm.get_risk_state()));
     } else {
         std::ofstream out(args.report_path);
         if (!out) {
@@ -254,7 +267,8 @@ int run_replay(const Args& args, StrategyT& strategy) {
         }
         emit_report(out, metrics, strategy.name(), mm.get_total_pnl(),
                     mm.get_inventory(), cfg.tick_size, loop_count,
-                    edge_pretrade, pnl_at_open, pnl_at_close);
+                    edge_pretrade, pnl_at_open, pnl_at_close,
+                    mm.get_rebates(), mme::risk_state_str(mm.get_risk_state()));
         out.close();
         if (!out) throw std::runtime_error("Failed to write " + args.report_path);
     }

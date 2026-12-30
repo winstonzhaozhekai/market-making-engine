@@ -37,7 +37,7 @@ public:
     // Under latency a replace that fails when it lands ends the order.
     bool amend_order(uint64_t order_id, Ticks new_price, int new_total_qty,
                      std::chrono::system_clock::time_point ts);
-    void bind_strategy(const char* strategy_name);
+    void bind_strategy(const char* strategy_name, double maker_rebate_per_share);
     // Ends a latency run: every fill that executed but is not yet reported,
     // in report order. Orders still in flight never land.
     std::vector<FillEvent> settle_fills();
@@ -64,6 +64,7 @@ private:
     std::vector<MarketDataEvent> replay_events;
     std::size_t replay_index;
     std::string recorded_strategy_;
+    double recorded_maker_rebate_ = 0.0;
     bool maker_bound_ = false;
 
     std::vector<Trade> trades_buf_;

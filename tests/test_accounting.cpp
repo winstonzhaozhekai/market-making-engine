@@ -115,6 +115,7 @@ TEST(Accounting, test_fees_and_rebates) {
 
     EXPECT_NEAR(acct.realized_pnl(), 20.0, EPS);
     EXPECT_NEAR(acct.net_pnl(), 19.598, EPS);
+    EXPECT_NEAR(acct.cash(), 100000.0 + 19.598, EPS);  // flat, so all PnL is cash
 
     // Pure maker-rebate schedule (0 bps fee): fees stay 0, rebate counted once.
     FeeSchedule rebate_only{0.002, 0.0, 0.0};

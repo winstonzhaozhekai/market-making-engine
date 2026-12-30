@@ -83,6 +83,15 @@ def main(binary):
         assert float(summary["pnl_premarket"]) == 0 and float(summary["pnl_postmarket"]) == 0, summary
         assert float(summary["pnl_rth"]) == float(summary["final_total_pnl"]), summary
 
+        # The rebate is paid per share filled and is part of the final PnL.
+        result = report(binary, path, "--maker-rebate", "0.002")
+        assert result.returncode == 0, result.stderr
+        paid = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
+        assert abs(float(paid["rebates"]) - 5 * 0.002) < 1e-12, paid
+        assert abs(float(paid["final_total_pnl"]) - float(summary["final_total_pnl"]) - 0.01) < 1e-9, paid
+        assert paid["risk_state"] == "Normal" and float(summary["rebates"]) == 0, paid
+        assert report(binary, path, "--maker-rebate", "-1").returncode == 2
+
         # A quiet market is not stale data: after 10 s of silence the bid is
         # still there to be hit by the next sell.
         quiet_ns = start + 11_200_000_000

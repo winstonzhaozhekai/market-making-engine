@@ -4,6 +4,7 @@ const METRIC_ROWS = [
   { key: 'total_pnl', label: 'Total PnL', style: 'currency' },
   { key: 'realized_pnl', label: 'Realized PnL', style: 'currency' },
   { key: 'unrealized_pnl', label: 'Unrealized PnL', style: 'currency' },
+  { key: 'rebates', label: 'Rebates', style: 'currency' },
   { key: 'drawdown', label: 'Drawdown', style: 'currency' },
   { key: 'throughput_eps', label: 'Throughput', style: 'number' },
   { key: 'total_fills', label: 'Total Fills', style: 'int' },

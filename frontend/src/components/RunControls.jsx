@@ -9,6 +9,7 @@ const FIELDS = [
   { key: 'seed', label: 'Seed', type: 'number', step: 1 },
   { key: 'iterations', label: 'Run Length', type: 'number', step: 1 },
   { key: 'feedLatencyUs', label: 'Feed Latency (µs)', type: 'number', step: 1 },
+  { key: 'makerRebate', label: 'Maker Rebate ($/share)', type: 'number', step: '0.0001' },
   { key: 'maxNetPosition', label: 'Max Net Position', type: 'number', step: 1 },
   { key: 'maxNotionalExposure', label: 'Max Notional', type: 'number', step: '0.01' },
   { key: 'maxDrawdown', label: 'Max Drawdown', type: 'number', step: '0.01' },

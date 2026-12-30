@@ -21,14 +21,9 @@ MarketMaker::MarketMaker(Instrument instrument, const RiskConfig& cfg)
       impl_(instrument, cfg, strategy_.get(), logger_.get()) {}
 
 MarketMaker::MarketMaker(Instrument instrument, const RiskConfig& cfg,
-                         std::unique_ptr<Strategy> strategy)
-    : strategy_(std::move(strategy)),
-      logger_(default_logger()),
-      impl_(instrument, cfg, strategy_.get(), logger_.get()) {}
-
-MarketMaker::MarketMaker(Instrument instrument, const RiskConfig& cfg,
                          std::unique_ptr<Strategy> strategy,
-                         std::unique_ptr<Logger> logger)
+                         std::unique_ptr<Logger> logger,
+                         double maker_rebate_per_share)
     : strategy_(std::move(strategy)),
       logger_(logger ? std::move(logger) : default_logger()),
-      impl_(instrument, cfg, strategy_.get(), logger_.get()) {}
+      impl_(instrument, cfg, strategy_.get(), logger_.get(), maker_rebate_per_share) {}

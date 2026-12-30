@@ -136,6 +136,7 @@ private:
     SimulationConfig next_simulation_config_;
     bool lob_seed_overridden_ = false;
     RiskConfig next_risk_config_;
+    double next_maker_rebate_ = 0.0;  // dollars per share
     std::string next_strategy_name_;
 
     int run_counter_ = 0;
@@ -163,7 +164,8 @@ private:
         int run_id,
         SimulationConfig sim_cfg,
         RiskConfig risk_cfg,
-        std::string strategy_name);
+        std::string strategy_name,
+        double maker_rebate);
     void request_stop_all_simulations();
     bool has_active_simulation() const;
     void cleanup_finished_simulations();

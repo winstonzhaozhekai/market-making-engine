@@ -546,6 +546,17 @@ bool WsSession::handle_set_command(const std::string& message) {
         return true;
     }
 
+    if (extract_value("set_maker_rebate:", value)) {
+        double maker_rebate = 0.0;
+        if (!parse_double(value, maker_rebate) || maker_rebate < 0.0) {
+            enqueue_outbound_message(make_error_json("invalid_maker_rebate"), true);
+            return true;
+        }
+        next_maker_rebate_ = maker_rebate;
+        send_config_ack("maker_rebate", value);
+        return true;
+    }
+
     if (message.rfind("set_", 0) == 0) {
         enqueue_outbound_message(make_error_json("unknown_set_command"), true);
         return true;
@@ -672,6 +683,7 @@ int WsSession::start_simulation_task() {
     sim_cfg.quiet = true;
     const RiskConfig risk_cfg = next_risk_config_;
     const std::string strategy_name = next_strategy_name_;
+    const double maker_rebate = next_maker_rebate_;
 
     auto task = std::make_shared<SimulationTask>();
     {
@@ -679,9 +691,9 @@ int WsSession::start_simulation_task() {
         simulation_tasks_.push_back(task);
     }
 
-    task->worker = std::thread([weak_self = weak_from_this(), task, run_id, sim_cfg, risk_cfg, strategy_name] {
+    task->worker = std::thread([weak_self = weak_from_this(), task, run_id, sim_cfg, risk_cfg, strategy_name, maker_rebate] {
         if (auto self = weak_self.lock()) {
-            self->run_simulation(task, run_id, sim_cfg, risk_cfg, strategy_name);
+            self->run_simulation(task, run_id, sim_cfg, risk_cfg, strategy_name, maker_rebate);
         } else {
             task->done.store(true, std::memory_order_release);
         }
@@ -695,7 +707,8 @@ void WsSession::run_simulation(
     int run_id,
     SimulationConfig sim_cfg,
     RiskConfig risk_cfg,
-    std::string strategy_name) {
+    std::string strategy_name,
+    double maker_rebate) {
     try {
         std::unique_ptr<Strategy> strategy;
         if (strategy_name == "avellaneda-stoikov") {
@@ -704,7 +717,7 @@ void WsSession::run_simulation(
             strategy = std::make_unique<HeuristicStrategy>();
         }
         MarketSimulator simulator(sim_cfg);
-        MarketMaker mm(simulator.instrument_meta(), risk_cfg, std::move(strategy));
+        MarketMaker mm(simulator.instrument_meta(), risk_cfg, std::move(strategy), nullptr, maker_rebate);
 
         // Coalesce chart snapshots to <= 1,000 intermediate frames per run so
         // multi-thousand-step runs do not flood the Asio executor, while
