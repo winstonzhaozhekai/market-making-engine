@@ -156,7 +156,7 @@ TEST(Accounting, test_accounting_identity) {
 }
 
 // Regression: on_fill must NOT overwrite mark price with the fill price.
-TEST(Accounting, test_c7_on_fill_does_not_overwrite_mark) {
+TEST(Accounting, test_on_fill_does_not_overwrite_mark) {
     Accounting acct(100000.0);
     acct.on_fill(Side::BUY, T(100.0), 10, true);
     acct.mark_to_market(105.0);
@@ -168,7 +168,7 @@ TEST(Accounting, test_c7_on_fill_does_not_overwrite_mark) {
 }
 
 // Flat-position invariant: position->0 implies unrealized = 0 exactly.
-TEST(Accounting, test_c7_flat_position_zeroes_unrealized) {
+TEST(Accounting, test_flat_position_zeroes_unrealized) {
     Accounting acct(100000.0);
     acct.on_fill(Side::BUY, T(100.0), 10, true);
     acct.mark_to_market(120.0);

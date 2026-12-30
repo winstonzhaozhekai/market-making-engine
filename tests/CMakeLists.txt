@@ -50,7 +50,7 @@ mme_add_test(test_ws_protocol         mme_ws)
 # no-op pass on non-Linux/macOS or non-x86_64/arm64 hosts.
 if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     add_test(
-        NAME M7_no_virtual_dispatch
+        NAME no_virtual_dispatch
         COMMAND ${CMAKE_SOURCE_DIR}/tests/check_no_virtual_dispatch.sh
                 $<TARGET_FILE:bench_engine>
     )

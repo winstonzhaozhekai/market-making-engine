@@ -157,7 +157,7 @@ void print_usage() {
               << "  --quiet             Suppress per-event output\n"
               << "  --help              Show this help text\n"
               << "\n"
-              << "Per-stage latency (M8): all default to zero (byte-equal replay path).\n"
+              << "Per-stage latency: all default to zero (byte-equal replay path).\n"
               << "  --feed-latency-dist       <zero|constant|exponential|lognormal>\n"
               << "  --feed-latency-mean-ns    <int>\n"
               << "  --feed-latency-stddev-ns  <int>  (LogNormal only)\n"

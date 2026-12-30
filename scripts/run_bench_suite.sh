@@ -5,8 +5,8 @@
 # real-tape backtest when --tape is supplied.
 #
 # Usage:
-#   scripts/run_m11_suite.sh [--iters N] [--events N] [--cpu N] [--rt]
-#                            [--tape PATH] [--symbol SYM] [--out DIR]
+#   scripts/run_bench_suite.sh [--iters N] [--events N] [--cpu N] [--rt]
+#                              [--tape PATH] [--symbol SYM] [--out DIR]
 #
 # Intended for the Linux metal box. It also runs on a dev box: the
 # perf wrappers degrade to `available,0` and skip the SVG, so the CSV
@@ -14,7 +14,7 @@
 # Linux perf_events.
 #
 # Recommended metal invocation (after `sudo linux_bench_env.sh apply`):
-#   scripts/run_m11_suite.sh --cpu 2 --rt \
+#   scripts/run_bench_suite.sh --cpu 2 --rt \
 #       --tape data/itch/10302019.NASDAQ_ITCH50 --symbol AAPL
 
 set -euo pipefail
@@ -56,7 +56,7 @@ if [[ -n "$(git status --porcelain)" ]]; then git_dirty=yes; fi
 mkdir -p "$OUT"
 DEST="$OUT"
 # Stage each run separately so a failing or repeated run preserves prior results.
-OUT="$(mktemp -d "$DEST/.m11.XXXXXXXX")"
+OUT="$(mktemp -d "$DEST/.bench_suite.XXXXXXXX")"
 trap 'rm -rf -- "$OUT"' EXIT
 export BENCH_RT="$RT"
 [[ -n "$CPU" ]] && export BENCH_CPU="$CPU"
@@ -67,7 +67,7 @@ FLAME="$SCRIPT_DIR/bench_flamegraph.sh"
 # ---- Provenance header ------------------------------------------------------
 META="$OUT/run_metadata.txt"
 {
-    echo "# M11 bench suite run"
+    echo "# bench suite run"
     echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "git_commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
     echo "git_dirty=$git_dirty"

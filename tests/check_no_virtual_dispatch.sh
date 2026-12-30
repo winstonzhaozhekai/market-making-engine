@@ -33,7 +33,7 @@ case "$uname_s" in
         ARCH="$(uname -m)"
         ;;
     *)
-        echo "PASS (skipped): unrecognized platform '$uname_s'; not gating M7 check here"
+        echo "PASS (skipped): unrecognized platform '$uname_s'; not gating this check here"
         exit 0
         ;;
 esac
@@ -53,7 +53,7 @@ case "$ARCH" in
         INDIRECT_RE='\b(callq?|jmpq?)[[:space:]]+\*'
         ;;
     *)
-        echo "PASS (skipped): unrecognized arch '$ARCH'; not gating M7 check here"
+        echo "PASS (skipped): unrecognized arch '$ARCH'; not gating this check here"
         exit 0
         ;;
 esac
@@ -82,7 +82,7 @@ TICK_STARTS="$(grep -nE '^[^[:space:]].*tick_once.*:[[:space:]]*$' "$DUMP" | cut
 
 if [[ -z "$TICK_STARTS" ]]; then
     echo "ERROR: no tick_once<...> symbols found in $BIN — was bench_engine built with the [[gnu::noinline]] wrapper?" >&2
-    echo "       hint: rebuild --preset release after the M7/3 commit" >&2
+    echo "       hint: rebuild with --preset release" >&2
     exit 1
 fi
 
@@ -115,8 +115,8 @@ for start in $TICK_STARTS; do
 done
 
 if [[ "$FAIL" -ne 0 ]]; then
-    echo "M7 no-virtual-dispatch check FAILED" >&2
+    echo "no-virtual-dispatch check FAILED" >&2
     exit 1
 fi
 
-echo "M7 no-virtual-dispatch check passed (${COUNT} tick_once instantiation(s) verified)"
+echo "no-virtual-dispatch check passed (${COUNT} tick_once instantiation(s) verified)"

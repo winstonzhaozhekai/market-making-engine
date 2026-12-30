@@ -7,7 +7,7 @@
 #   https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/<MMDDYYYY>.NASDAQ_ITCH50.gz
 # Files are multi-GB compressed (tens of GB uncompressed) — they are NOT
 # committed; this script downloads into data/itch/ (gitignored) and
-# gunzips. The backtest report CSV (small) IS committed by run_m11_suite.sh.
+# gunzips. The backtest report CSV (small) IS committed by run_bench_suite.sh.
 #
 # Default: the October 30, 2019 session in Nasdaq’s public sample archive.
 #
@@ -56,4 +56,4 @@ else
 fi
 
 echo "done: $RAW ($(du -h "$RAW" | cut -f1))" >&2
-echo "next: scripts/run_m11_suite.sh --tape $RAW --symbol AAPL --cpu 2 --rt" >&2
+echo "next: scripts/run_bench_suite.sh --tape $RAW --symbol AAPL --cpu 2 --rt" >&2
