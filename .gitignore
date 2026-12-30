@@ -29,8 +29,9 @@
 /tests/test_determinism
 /tests/test_matching_engine
 
-# Ignore docs
-/docs/
+# Ignore docs, except the diagrams the README shows
+/docs/*
+!/docs/diagrams/
 
 # Ignore coverage reports
 coverage/

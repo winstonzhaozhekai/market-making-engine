@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>System overview</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f4f7fb; color: #1a2744; min-height: 100vh; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: #3d4f72; margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1024px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · ade46e2</p>
+    <h1>System overview</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1024 712" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-overview-title system-overview-desc">
+        <title id="system-overview-title">System overview</title>
+        <desc id="system-overview-desc">One driver loop passes each market event from the simulator to the market maker, whose quotes rest in the same order book as the market flow.</desc>
+        <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
+        <rect width="100%" height="100%" fill="#f4f7fb"/>
+        <rect x="40" y="176" width="432" height="344" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
+        <text x="56" y="204" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">MarketSimulator</text>
+        <rect x="552" y="176" width="432" height="344" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
+        <text x="568" y="204" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">MarketMakerT&lt;Strategy, Logger&gt;</text>
+        <path d="M 248,64 L 376,64" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="275.36" y="40" width="73.28" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="312" y="52" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">COMMANDS</text>
+        <path d="M 376,96 L 248,96" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="259.04" y="72" width="105.92" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="312" y="84" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">JSON UPDATES</text>
+        <path d="M 256,288 L 256,328" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="264" y="300" width="89.6" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="308.8" y="312" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ORDER FLOW</text>
+        <path d="M 256,432 L 256,392" fill="none" stroke="#1b4f9c" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+        <path d="M 768,288 L 768,328" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="776" y="300" width="114.08" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="833.04" y="312" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">POSITION, PNL</text>
+        <path d="M 768,392 L 768,432" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="776" y="404" width="89.6" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="820.8" y="416" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">IF ALLOWED</text>
+        <path d="M 552,464 L 448,464" fill="none" stroke="#1b4f9c" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+        <rect x="483.52" y="440" width="56.96" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="512" y="452" fill="#1b4f9c" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">QUOTES</text>
+        <path d="M 440,176 L 440,112" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="358.72" y="136" width="73.28" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="395.36" y="148" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MD EVENT</text>
+        <path d="M 584,112 L 584,176" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="592" y="136" width="122.24" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="653.12" y="148" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ON_MARKET_DATA</text>
+        <path d="M 440,520 L 440,576" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="334.24" y="540" width="97.76" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="383.12" y="552" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MARKET DATA</text>
+        <path d="M 584,520 L 584,576" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="592" y="540" width="48.8" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="616.4" y="552" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FILLS</text>
+        <rect x="40" y="40" width="208" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="40" y="40" width="208" height="72" rx="6" fill="rgba(26,39,68,0.03)" stroke="rgba(26,39,68,0.3)" stroke-width="1"/>
+        <text x="144" y="73" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">React dashboard</text>
+        <text x="144" y="91" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">localhost:3000</text>
+        <rect x="376" y="40" width="272" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="376" y="40" width="272" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="512" y="73" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Driver loop</text>
+        <text x="512" y="91" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CLI · WsSession · itch_replay</text>
+        <rect x="64" y="224" width="384" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="64" y="224" width="384" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="256" y="253" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Market source</text>
+        <text x="256" y="271" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">queue-reactive · legacy · log replay · ITCH</text>
+        <rect x="64" y="328" width="384" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="64" y="328" width="384" height="64" rx="6" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="256" y="357" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MatchingEngine</text>
+        <text x="256" y="375" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">price-time order book in integer ticks</text>
+        <rect x="64" y="432" width="384" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="64" y="432" width="384" height="64" rx="6" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="256" y="461" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Latency model</text>
+        <text x="256" y="479" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">optional feed, ack and matching delays</text>
+        <rect x="576" y="224" width="384" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="576" y="224" width="384" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="768" y="253" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Accounting</text>
+        <text x="768" y="271" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">position, PnL, fees and rebates</text>
+        <rect x="576" y="328" width="384" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="576" y="328" width="384" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="768" y="357" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">RiskManager</text>
+        <text x="768" y="375" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">7 rules, 4 states</text>
+        <rect x="576" y="432" width="384" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="576" y="432" width="384" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="768" y="461" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Strategy</text>
+        <text x="768" y="479" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">heuristic or Avellaneda-Stoikov</text>
+        <rect x="376" y="576" width="272" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="376" y="576" width="272" height="64" rx="6" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="512" y="605" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Binary logs</text>
+        <text x="512" y="623" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SPSC ring, drain thread, file</text>
+        <line x1="40" y1="668" x2="984" y2="668" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <path d="M 40,688 L 68,688" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
+        <text x="76" y="692" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Path of the maker&#x27;s quotes</text>
+        <path d="M 269.20000000000005,688 L 297.20000000000005,688" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="305.20000000000005" y="692" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Data or control</text>
+        <path d="M 430.20000000000005,688 L 458.20000000000005,688" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4"/>
+        <text x="466.20000000000005" y="692" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Optional output</text>
+        <rect x="591.2" y="680" width="28" height="16" rx="4" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="627.2" y="692" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Off by default</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

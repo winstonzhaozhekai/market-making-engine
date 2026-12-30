@@ -59,6 +59,8 @@ cmake --preset release && cmake --build --preset release
 
 ## Architecture
 
+![System overview: a driver loop passes each market event from MarketSimulator to MarketMakerT, whose quotes rest in the same matching engine as the market flow](docs/diagrams/system-overview.png)
+
 - `MarketSimulator`: Generates LOB snapshots/trades, routes simulated aggressive flow into `MatchingEngine`, supports log write/replay.
 - `MatchingEngine`: Stores MM resting orders and matches incoming flow with price-time priority.
 - `MarketMaker`: Consumes market data, processes fills, marks to market, evaluates risk, and quotes via pluggable strategy.
@@ -66,6 +68,16 @@ cmake --preset release && cmake --build --preset release
 - `RiskManager`: Rule engine + state machine (`Normal`, `Warning`, `Breached`, `KillSwitch`).
 - `WsSession`/`WebSocketServer`: Per-client simulation sessions and streaming updates.
 - `frontend/`: React dashboard for run control and post-trade analytics.
+
+**One market update through the maker**
+
+![Flowchart: book fills, remove own quotes from the book, check the market and the risk rules, then quote or cancel](docs/diagrams/market-update.png)
+
+**Inside the matching engine**
+
+![Price levels in a sorted map, first-in first-out queues of slab-allocated orders, and a hash map that finds an order by id](docs/diagrams/matching-engine.png)
+
+More diagrams: [market sources](docs/diagrams/market-sources.png), [latency model](docs/diagrams/latency-model.png), [risk states](docs/diagrams/risk-states.png), [WebSocket threads](docs/diagrams/websocket-threads.png), [logging and replay](docs/diagrams/logging-replay.png). Each has an HTML source next to it in `docs/diagrams/`.
 
 ## Build Requirements
 

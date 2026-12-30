@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Risk states</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f4f7fb; color: #1a2744; min-height: 100vh; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: #3d4f72; margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1024px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">State machine · ade46e2</p>
+    <h1>Risk states</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1024 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="risk-states-title risk-states-desc">
+        <title id="risk-states-title">Risk states</title>
+        <desc id="risk-states-desc">The worst of seven risk rules decides whether the maker may quote, and how it recovers from a breach.</desc>
+        <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
+        <rect width="100%" height="100%" fill="#f4f7fb"/>
+        <rect x="40" y="40" width="376" height="384" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
+        <text x="56" y="68" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Quoting allowed</text>
+        <rect x="608" y="40" width="376" height="384" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
+        <text x="624" y="68" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Quotes cancelled</text>
+        <path d="M 76,132 L 112,132" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 176,168 L 176,288" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="78.4" y="220" width="89.6" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="123.2" y="232" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RULE ≥ 80%</text>
+        <path d="M 288,288 L 288,168" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="296" y="220" width="81.44" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="336.72" y="232" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ALL &lt; 80%</text>
+        <path d="M 416,308 L 672,308" fill="none" stroke="#1b4f9c" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+        <rect x="463.12" y="284" width="97.76" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="512" y="296" fill="#1b4f9c" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RULE ≥ 100%</text>
+        <path d="M 672,340 L 416,340" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="471.28" y="316" width="81.44" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="512" y="328" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RECOVERED</text>
+        <path d="M 672,132 L 352,132" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="463.12" y="108" width="97.76" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="512" y="120" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESET, SAFE</text>
+        <path d="M 792,168 L 792,288" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="800" y="220" width="114.08" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="857.04" y="232" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESET, UNSAFE</text>
+        <path d="M 752,360 L 752,380 Q 752,388 760,388 L 824,388 Q 832,388 832,380 L 832,360" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="840" y="384" width="122.24" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="901.12" y="396" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">STILL BREACHED</text>
+        <rect x="112" y="96" width="240" height="72" rx="8" fill="#f4f7fb"/>
+        <rect x="112" y="96" width="240" height="72" rx="8" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="232" y="129" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Normal</text>
+        <text x="232" y="147" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">every rule under 80%</text>
+        <rect x="112" y="288" width="240" height="72" rx="8" fill="#f4f7fb"/>
+        <rect x="112" y="288" width="240" height="72" rx="8" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="232" y="321" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Warning</text>
+        <text x="232" y="339" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">a rule at 80% or more</text>
+        <rect x="672" y="96" width="240" height="72" rx="8" fill="#f4f7fb"/>
+        <rect x="672" y="96" width="240" height="72" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="792" y="121" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">KillSwitch</text>
+        <text x="792" y="139" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">manual latch, from any state</text>
+        <text x="792" y="155" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">not wired to a rule yet</text>
+        <rect x="672" y="288" width="240" height="72" rx="8" fill="#f4f7fb"/>
+        <rect x="672" y="288" width="240" height="72" rx="8" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="792" y="321" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Breached</text>
+        <text x="792" y="339" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">a rule at its limit, or NaN</text>
+        <circle cx="68" cy="132" r="6" fill="#1a2744"/>
+        <text x="40" y="464" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Seven rules, and the worst one sets the state</text>
+        <text x="40" y="486" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">position · notional · drawdown · quote rate · cancel rate · stale data · spread</text>
+        <text x="40" y="526" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Recovery needs 5 s since the last breach and every rule under 80%. Position and notional may stay in Warning,</text>
+        <text x="40" y="546" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">because only trading can reduce them and a breach stops trading.</text>
+        <line x1="40" y1="576" x2="984" y2="576" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <rect x="40" y="588" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="76" y="600" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Breach</text>
+        <path d="M 145.2,596 L 173.2,596" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="181.2" y="600" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Automatic transition</text>
+        <path d="M 337.2,596 L 365.2,596" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4"/>
+        <text x="373.2" y="600" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Manual reset, unit-tested only</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

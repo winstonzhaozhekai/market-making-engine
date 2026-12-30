@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Binary logging and replay</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f4f7fb; color: #1a2744; min-height: 100vh; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: #3d4f72; margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1024px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Data flow · ade46e2</p>
+    <h1>Binary logging and replay</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1024 572" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="logging-replay-title logging-replay-desc">
+        <title id="logging-replay-title">Binary logging and replay</title>
+        <desc id="logging-replay-desc">The replay log waits for space so it is complete, while the engine log drops records so it never blocks trading.</desc>
+        <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
+        <rect width="100%" height="100%" fill="#f4f7fb"/>
+        <path d="M 264,108 L 400,108" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="311.68" y="84" width="40.64" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="332" y="96" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PUSH</text>
+        <path d="M 624,108 L 760,108" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="639.04" y="84" width="105.92" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="692" y="96" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DRAIN THREAD</text>
+        <path d="M 872,144 L 872,224" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="880" y="176" width="40.64" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="900.32" y="188" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">READ</text>
+        <path d="M 760,260 L 624,260" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="663.52" y="236" width="56.96" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="692" y="248" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EVENTS</text>
+        <path d="M 264,412 L 400,412" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="311.68" y="388" width="40.64" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="332" y="400" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PUSH</text>
+        <path d="M 624,412 L 760,412" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="639.04" y="388" width="105.92" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="692" y="400" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DRAIN THREAD</text>
+        <text x="40" y="52" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Record a run (--event-log)</text>
+        <rect x="40" y="72" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="40" y="72" width="224" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="152" y="105" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MarketSimulator</text>
+        <text x="152" y="123" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">every MarketDataEvent</text>
+        <rect x="400" y="72" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="400" y="72" width="224" height="72" rx="6" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="512" y="97" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SpscRing</text>
+        <text x="512" y="115" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1 MiB, lock-free</text>
+        <text x="512" y="131" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">waits when full</text>
+        <rect x="760" y="72" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="760" y="72" width="224" height="72" rx="6" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="872" y="105" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Event log</text>
+        <text x="872" y="123" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ends with a drop count</text>
+        <text x="400" y="204" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Replay it (--replay)</text>
+        <rect x="760" y="224" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="760" y="224" width="224" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="872" y="257" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MdLogReader</text>
+        <text x="872" y="275" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">bounds-checks every field</text>
+        <rect x="400" y="224" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="400" y="224" width="224" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="512" y="257" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Replay run</text>
+        <text x="512" y="275" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">same strategy, zero latency</text>
+        <text x="40" y="236" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Replay refuses a log that dropped records,</text>
+        <text x="40" y="256" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">has no end record, was recorded with</text>
+        <text x="40" y="276" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">latency, or used another strategy.</text>
+        <text x="40" y="356" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Trace the maker (--engine-log)</text>
+        <rect x="40" y="376" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="40" y="376" width="224" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="152" y="409" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MarketMakerT</text>
+        <text x="152" y="427" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fills, gaps, amend rejects</text>
+        <rect x="400" y="376" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="400" y="376" width="224" height="72" rx="6" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="512" y="401" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SpscRing</text>
+        <text x="512" y="419" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1 MiB, lock-free</text>
+        <text x="512" y="435" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">drops when full</text>
+        <rect x="760" y="376" width="224" height="72" rx="6" fill="#f4f7fb"/>
+        <rect x="760" y="376" width="224" height="72" rx="6" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="872" y="409" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Engine log</text>
+        <text x="872" y="427" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">drops reported at exit</text>
+        <text x="40" y="492" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Replay needs every event, so recording waits. The engine log sits on the trading path, so it never blocks.</text>
+        <line x1="40" y1="528" x2="984" y2="528" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <rect x="40" y="540" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="76" y="552" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Same ring, opposite rule when full</text>
+        <rect x="318.8" y="540" width="28" height="16" rx="4" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="354.8" y="552" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">File on disk</text>
+        <path d="M 461.20000000000005,548 L 489.20000000000005,548" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="497.20000000000005" y="552" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Data</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

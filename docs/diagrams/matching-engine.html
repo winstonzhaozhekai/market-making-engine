@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inside the matching engine</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f4f7fb; color: #1a2744; min-height: 100vh; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: #3d4f72; margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1024px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Data structure · ade46e2</p>
+    <h1>Inside the matching engine</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1024 684" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="matching-engine-title matching-engine-desc">
+        <title id="matching-engine-title">Inside the matching engine</title>
+        <desc id="matching-engine-desc">Order book levels in a sorted map, FIFO queues of slab-allocated orders, and a hash map that finds any order by id.</desc>
+        <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
+        <rect width="100%" height="100%" fill="#f4f7fb"/>
+        <rect x="40" y="168" width="240" height="272" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
+        <text x="56" y="196" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">bids_ (asks_ mirrors it)</text>
+        <text x="56" y="216" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">std::map, O(log levels)</text>
+        <rect x="352" y="168" width="632" height="272" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
+        <text x="368" y="196" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">OrderNode queue, oldest first</text>
+        <path d="M 160,104 L 160,168" fill="none" stroke="#1b4f9c" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+        <rect x="168" y="128" width="81.44" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="208.72" y="140" fill="#1b4f9c" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HITS BEST</text>
+        <path d="M 256,264 L 376,264" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="295.68" y="240" width="40.64" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="316" y="252" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HEAD</text>
+        <path d="M 256,384 L 376,384" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="295.68" y="360" width="40.64" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="316" y="372" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HEAD</text>
+        <path d="M 544,264 L 584,264" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 752,264 L 792,264" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 668,104 L 668,232" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="676" y="128" width="81.44" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="716.72" y="140" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">O(1) FIND</text>
+        <path d="M 560,496 L 560,440" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="568" y="460" width="97.76" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="616.88" y="472" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ORDER RESTS</text>
+        <path d="M 776,440 L 776,496" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="784" y="460" width="105.92" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="836.96" y="472" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FILL, CANCEL</text>
+        <rect x="40" y="40" width="240" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="40" y="40" width="240" height="64" rx="6" fill="rgba(61,79,114,0.10)" stroke="#4a6285" stroke-width="1"/>
+        <text x="160" y="69" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SELL IOC 12 @ 9998</text>
+        <text x="160" y="87" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">incoming market flow</text>
+        <rect x="552" y="40" width="232" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="552" y="40" width="232" height="64" rx="6" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="668" y="69" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">lookup_</text>
+        <text x="668" y="87" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">unordered_map, id to node</text>
+        <rect x="64" y="232" width="192" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="64" y="232" width="192" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="160" y="261" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Level 9999</text>
+        <text x="160" y="279" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">total_qty 20</text>
+        <rect x="64" y="352" width="192" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="64" y="352" width="192" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="160" y="381" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Level 9998</text>
+        <text x="160" y="399" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">total_qty 15</text>
+        <rect x="376" y="232" width="168" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="376" y="232" width="168" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="460" y="261" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">#101</text>
+        <text x="460" y="279" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">leaves 5</text>
+        <rect x="584" y="232" width="168" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="584" y="232" width="168" height="64" rx="6" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="668" y="261" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Our quote</text>
+        <text x="668" y="279" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">leaves 10</text>
+        <rect x="792" y="232" width="168" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="792" y="232" width="168" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="876" y="261" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">#107</text>
+        <text x="876" y="279" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">leaves 5</text>
+        <rect x="376" y="352" width="168" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="376" y="352" width="168" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
+        <text x="460" y="381" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">#88</text>
+        <text x="460" y="399" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">leaves 15</text>
+        <rect x="352" y="496" width="632" height="64" rx="6" fill="#f4f7fb"/>
+        <rect x="352" y="496" width="632" height="64" rx="6" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="668" y="525" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OrderNode slab</text>
+        <text x="668" y="543" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">4,096-node chunks; freed nodes return to a free list</text>
+        <text x="40" y="500" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">The sell takes 5 from #101,</text>
+        <text x="40" y="520" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">then 7 of the 10 in our quote.</text>
+        <text x="40" y="604" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">An amend keeps its place only at the same price with no added size. Any other amend goes to the back of the queue.</text>
+        <line x1="40" y1="640" x2="984" y2="640" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <path d="M 40,660 L 68,660" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
+        <text x="76" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Incoming order</text>
+        <rect x="194.8" y="652" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="230.8" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">The maker&#x27;s order</text>
+        <path d="M 368.20000000000005,660 L 396.20000000000005,660" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="404.20000000000005" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Pointer or node lifecycle</text>
+        <rect x="591.2" y="652" width="28" height="16" rx="4" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="627.2" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Index or storage</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
