@@ -35,7 +35,8 @@ cmake --preset release && cmake --build --preset release
   - max quote and cancel rates (each quote message is checked against the remaining budget before it is sent)
   - stale market data guard (judged when the next update arrives; off in ITCH replay, where a gap is just a quiet market)
   - max spread guard
-  - cooldown-based recovery and kill-switch state (rules keep evaluating while killed, so a reset judges current results; a NaN input counts as a breach)
+  - cooldown-based recovery (a NaN input counts as a breach)
+  - kill-switch latch in `RiskManager` (`engage_kill_switch()` / `reset_kill_switch()`): unit-tested, but not yet wired to any rule, the CLI or the dashboard. Rules keep evaluating while killed, so a reset judges current results
 - Strategy interface with:
   - `heuristic` strategy
   - `avellaneda-stoikov` strategy with rolling volatility + OFI estimators, inventory-aware reservation price, dynamic spread, optional toxic-flow pullback
@@ -43,7 +44,7 @@ cmake --preset release && cmake --build --preset release
 - Performance tooling:
   - benchmark binary (`bench/bench_engine`)
   - latency percentiles (`p50`, `p90`, `p99`, `p99.9`)
-  - optional compact binary event logging (`--binary-log`)
+  - optional binary logs of market data (`--event-log`) and engine events (`--engine-log`)
 - WebSocket runtime robustness:
   - per-session outbound queue + serialized writes
   - session lifecycle cleanup
@@ -114,6 +115,8 @@ Example deterministic run (all latencies zero — byte-equal replay path):
 ```bash
 ./build/release/market_maker_simulator --strategy heuristic --seed 42 --iterations 1000 --quiet
 ```
+
+The same seed repeats a run exactly on one machine. Across C++ standard libraries (Clang/libc++ on macOS, GCC/libstdc++ on Linux), compare only the default Queue-Reactive mode without lognormal latency: `--lob-model legacy` and lognormal latency give different numbers, because the standard does not fix how its distributions turn random bits into values.
 
 Event log + replay:
 
