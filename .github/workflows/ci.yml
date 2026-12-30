@@ -22,6 +22,7 @@ jobs:
         include:
           - { os: ubuntu-latest, preset: asan }
           - { os: ubuntu-latest, preset: ubsan }
+          - { os: ubuntu-latest, preset: tsan }
 
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
