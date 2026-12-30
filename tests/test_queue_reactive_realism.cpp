@@ -1,5 +1,4 @@
-// M9/4 realism tests for the QueueReactive LOB. These assert the
-// "done-when" properties from the ROADMAP M9 entry:
+// Realism tests for the QueueReactive LOB. These assert three properties:
 //
 //   1. Realistic spread distribution — varies, not stuck at the seeded
 //      2-tick floor.

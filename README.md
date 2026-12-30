@@ -115,7 +115,7 @@ Key options:
 - `--strategy heuristic|avellaneda-stoikov`
 - `--seed <n>`
 - `--iterations <n>`
-- Per-stage latency (M8): `--feed-latency-dist {zero|constant|exponential|lognormal}`, `--feed-latency-mean-ns <int>`, `--feed-latency-stddev-ns <int>`, and the same triplet for `--ack-latency-*` and `--matching-latency-*`. All default to `zero` (byte-equal deterministic-replay path). Mean and stddev may not exceed 100 ms, and a single draw is capped at 1 s, because every update in flight is held in memory.
+- Per-stage latency: `--feed-latency-dist {zero|constant|exponential|lognormal}`, `--feed-latency-mean-ns <int>`, `--feed-latency-stddev-ns <int>`, and the same triplet for `--ack-latency-*` and `--matching-latency-*`. All default to `zero` (byte-equal deterministic-replay path). Mean and stddev may not exceed 100 ms, and a single draw is capped at 1 s, because every update in flight is held in memory.
 - `--latency-seed <uint>` — RNG seed for latency draws, independent from `--seed`
 - `--event-log <path>`
 - `--replay <path>`
@@ -174,7 +174,7 @@ Inbound commands:
 - `set_seed:<uint32>`
 - `set_iterations:<int>`
 - `set_strategy:heuristic|avellaneda-stoikov`
-- Per-stage latency (M8) — for each of `feed`, `ack`, `matching`:
+- Per-stage latency — for each of `feed`, `ack`, `matching`:
   - `set_{stage}_latency_dist:zero|constant|exponential|lognormal`
   - `set_{stage}_latency_mean_ns:<int64>`
   - `set_{stage}_latency_stddev_ns:<int64>`
@@ -235,10 +235,6 @@ To measure moving a resting quote between price levels, run `bench_matching` and
 In ITCH replay, the maker sees one update per exchange timestamp: all of the symbol's messages that share it (for example every leg of a sweep) apply before the strategy runs. Each recorded execution debits its named historical order. Trade prints use the recorded size and time, with prices rounded to the nearest positive tick on the configured grid. A simulated quote ahead in price/time priority can fill on a standard order execution (`E`). A historical add or replace that locks or crosses simulated quotes fills them first, in price/time order at the quotes' own prices, up to its displayed size; what is left of a crossed quote is withdrawn, and the historical order still rests in full (no market impact). These fills print no tape trade. A trading halt (`H`, or a Nasdaq operational halt `h`) pulls simulated quotes and rejects new ones until trading resumes; the reopening cross is not modelled. In latency simulations, a cancel or replace of an order already at the exchange lands after the ack delay. Replaces carry the order's new total quantity, so shares that executed meanwhile count against it (FIX/OUCH semantics). Fills, rejects and cancel confirmations return in order after the execution-report delay; the maker keeps a cancelled order as exposure and requotes that side only after its final report.
 
 The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. The midpoint, PnL marks and markouts use the book without the maker's own quotes; an empty midpoint means that book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape. `edge_pretrade_dollars` sums each fill against the midpoint just before the update that filled it. `pnl_premarket`, `pnl_rth` and `pnl_postmarket` split PnL at 09:30 and 16:00 ET.
-
-## Roadmap
-
-Future work, planned iterations, known correctness gaps, and the architecture decisions are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md). This README intentionally describes only what is currently implemented.
 
 ## Repository Map
 
