@@ -18,18 +18,18 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">State machine · 56c60e5</p>
+    <p class="eyebrow">State machine · 8225785</p>
     <h1>Risk states</h1>
     <div class="diagram-container">
-      <svg viewBox="0 0 1024 672" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="risk-states-title risk-states-desc">
+      <svg viewBox="0 0 1024 704" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="risk-states-title risk-states-desc">
         <title id="risk-states-title">Risk states</title>
-        <desc id="risk-states-desc">The worst of seven risk rules decides whether the maker may quote, and how it recovers from a breach.</desc>
+        <desc id="risk-states-desc">The worst of seven risk rules decides whether the maker may quote, and how it recovers from a breach or stops.</desc>
         <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
         <rect width="100%" height="100%" fill="#f4f7fb"/>
         <rect x="40" y="40" width="376" height="384" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
         <text x="56" y="68" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Quoting allowed</text>
         <rect x="608" y="40" width="376" height="384" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
-        <text x="624" y="68" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Quotes cancelled</text>
+        <text x="624" y="68" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Both quotes pulled, or reduce only</text>
         <path d="M 76,132 L 112,132" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
         <path d="M 176,168 L 176,288" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
         <rect x="78.4" y="220" width="89.6" height="16" rx="2" fill="#f0f3f7"/>
@@ -46,9 +46,12 @@
         <path d="M 672,132 L 352,132" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
         <rect x="463.12" y="108" width="97.76" height="16" rx="2" fill="#f4f7fb"/>
         <text x="512" y="120" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESET, SAFE</text>
-        <path d="M 792,168 L 792,288" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-        <rect x="800" y="220" width="114.08" height="16" rx="2" fill="#f0f3f7"/>
-        <text x="857.04" y="232" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESET, UNSAFE</text>
+        <path d="M 752,288 L 752,168" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="621.76" y="220" width="122.24" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="682.88" y="232" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MAX LOSS, FLAT</text>
+        <path d="M 832,168 L 832,288" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="840" y="220" width="114.08" height="16" rx="2" fill="#f0f3f7"/>
+        <text x="897.04" y="232" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESET, UNSAFE</text>
         <path d="M 752,360 L 752,380 Q 752,388 760,388 L 824,388 Q 832,388 832,380 L 832,360" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
         <rect x="840" y="384" width="122.24" height="16" rx="2" fill="#f0f3f7"/>
         <text x="901.12" y="396" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">STILL BREACHED</text>
@@ -61,10 +64,10 @@
         <text x="232" y="321" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Warning</text>
         <text x="232" y="339" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">a rule at 80% or more</text>
         <rect x="672" y="96" width="240" height="72" rx="8" fill="#f4f7fb"/>
-        <rect x="672" y="96" width="240" height="72" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="672" y="96" width="240" height="72" rx="8" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="792" y="121" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">KillSwitch</text>
-        <text x="792" y="139" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">manual latch, from any state</text>
-        <text x="792" y="155" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">only unit tests call it</text>
+        <text x="792" y="139" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">after a max loss, once flat</text>
+        <text x="792" y="155" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">manual control: tests only</text>
         <rect x="672" y="288" width="240" height="72" rx="8" fill="#f4f7fb"/>
         <rect x="672" y="288" width="240" height="72" rx="8" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
         <text x="792" y="321" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Breached</text>
@@ -73,16 +76,17 @@
         <text x="40" y="464" fill="#1a2744" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Seven rules, and the worst one sets the state</text>
         <text x="40" y="486" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">position · notional · drawdown · quote rate · cancel rate · stale data · spread</text>
         <text x="40" y="522" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Quote rate is the exception: at its limit it only warns, and the maker&#x27;s own throttle stops it going higher.</text>
-        <text x="40" y="552" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Recovery needs 5 s of market time since the last breach and every rule under 80%. Position and notional may stay</text>
-        <text x="40" y="572" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">in Warning, because a breach stops the trading that would reduce them. A default run covers only 50 ms of market</text>
-        <text x="40" y="592" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">time, so a breach there lasts until the run ends.</text>
-        <line x1="40" y1="628" x2="984" y2="628" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
-        <rect x="40" y="640" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
-        <text x="76" y="652" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Breach</text>
-        <path d="M 145.2,648 L 173.2,648" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
-        <text x="181.2" y="652" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Automatic transition</text>
-        <path d="M 337.2,648 L 365.2,648" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4"/>
-        <text x="373.2" y="652" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Manual reset, unit-tested only</text>
+        <text x="40" y="552" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">A position, notional or drawdown breach quotes only the side that shrinks the position. Any other breach pulls</text>
+        <text x="40" y="572" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">both quotes, and a loss counts as a max loss only while the book is two-sided and within the spread limit.</text>
+        <text x="40" y="602" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Recovery needs 5 s of market time since the last breach and every rule under 80%, though position and notional</text>
+        <text x="40" y="622" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">may stay in Warning. A max loss never recovers: the maker reduces to flat, then stops for the rest of the run.</text>
+        <line x1="40" y1="660" x2="984" y2="660" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <rect x="40" y="672" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="76" y="684" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Breach</text>
+        <path d="M 145.2,680 L 173.2,680" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="181.2" y="684" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Automatic transition</text>
+        <path d="M 337.2,680 L 365.2,680" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4"/>
+        <text x="373.2" y="684" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Manual reset, unit-tested only</text>
       </svg>
     </div>
   </div>

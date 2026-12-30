@@ -18,12 +18,12 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Flowchart · 56c60e5</p>
+    <p class="eyebrow">Flowchart · 8225785</p>
     <h1>One market update through the maker</h1>
     <div class="diagram-container">
       <svg viewBox="0 0 1024 876" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="market-update-title market-update-desc">
         <title id="market-update-title">One market update through the maker</title>
-        <desc id="market-update-desc">How MarketMakerT handles one update: book fills, strip its own quotes, check the market and risk, then quote or cancel.</desc>
+        <desc id="market-update-desc">How MarketMakerT handles one update: book fills, strip its own quotes, check the market and risk, then quote, reduce the position or cancel.</desc>
         <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
         <rect width="100%" height="100%" fill="#f4f7fb"/>
         <path d="M 304,88 L 304,128" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
@@ -34,8 +34,8 @@
         <rect x="312" y="452" width="32.48" height="16" rx="2" fill="#f4f7fb"/>
         <text x="328.24" y="464" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
         <path d="M 304,584 L 304,624" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <rect x="312" y="596" width="32.48" height="16" rx="2" fill="#f4f7fb"/>
-        <text x="328.24" y="608" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="312" y="596" width="114.08" height="16" rx="2" fill="#f4f7fb"/>
+        <text x="369.04" y="608" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES OR REDUCE</text>
         <path d="M 488,388 L 840,388 Q 848,388 848,396 L 848,496" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
         <rect x="587.84" y="364" width="24.32" height="16" rx="2" fill="#f4f7fb"/>
         <text x="600" y="376" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
@@ -69,8 +69,9 @@
         <text x="304" y="671" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Strategy returns prices and sizes</text>
         <rect x="136" y="728" width="336" height="64" rx="6" fill="#f4f7fb"/>
         <rect x="136" y="728" width="336" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
-        <text x="304" y="757" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Clamp, then send</text>
-        <text x="304" y="775" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">limits, post-only, quote budget</text>
+        <text x="304" y="749" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Clamp, then send</text>
+        <text x="304" y="767" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">limits, post-only, quote budget</text>
+        <text x="304" y="783" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">reduce: only the side that exits</text>
         <rect x="712" y="496" width="272" height="72" rx="6" fill="#f4f7fb"/>
         <rect x="712" y="496" width="272" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="848" y="521" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cancel both quotes</text>
