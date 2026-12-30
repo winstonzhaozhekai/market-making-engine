@@ -45,7 +45,6 @@ public:
     MatchingEngine& operator=(const MatchingEngine&) = delete;
 
     // Submit a new order with 0 < leaves_qty <= original_qty.
-    // Check capacity for any potential rest before matching.
     //   POST_ONLY  — rejected if marketable, otherwise rests.
     //   LIMIT      — matches against book, residual rests at limit price.
     //   IOC        — matches against book, residual canceled.
@@ -142,7 +141,6 @@ private:
     void       pool_dealloc(OrderNode* n);
 
     bool would_cross(Side incoming_side, Ticks price) const;
-    bool can_increase_depth(Side side, Ticks price, int increase) const;
 
     // Match `qty` of `aggressor_side` against the opposite book up to
     // `limit_price`. Appends fills, returns unmatched remainder.

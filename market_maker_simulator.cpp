@@ -53,12 +53,9 @@ SimulationMode parse_mode(const std::string& value) {
     if (value == "replay") {
         return SimulationMode::Replay;
     }
-    if (value == "itch_replay") {
-        return SimulationMode::ItchReplay;
-    }
     throw std::invalid_argument(
         "Invalid --mode value: " + value +
-        " (expected simulate|replay|itch_replay)");
+        " (expected simulate|replay)");
 }
 
 mme::LatencyDistribution parse_latency_dist(const std::string& value) {

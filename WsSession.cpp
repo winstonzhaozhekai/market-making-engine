@@ -60,20 +60,6 @@ const char* side_to_string(Side side) {
     return side == Side::BUY ? "BUY" : "SELL";
 }
 
-const char* risk_state_to_string(RiskState state) {
-    switch (state) {
-        case RiskState::Normal:
-            return "Normal";
-        case RiskState::Warning:
-            return "Warning";
-        case RiskState::Breached:
-            return "Breached";
-        case RiskState::KillSwitch:
-            return "KillSwitch";
-    }
-    return "Unknown";
-}
-
 } // namespace
 
 namespace wsproto {
@@ -986,7 +972,7 @@ std::string WsSession::make_update_json(
         << ",\"drawdown\":" << mm.get_drawdown()
         << ",\"high_water_mark\":" << mm.get_high_water_mark()
         << ",\"total_fills\":" << mm.get_total_fills()
-        << ",\"risk_state\":\"" << risk_state_to_string(mm.get_risk_state()) << "\""
+        << ",\"risk_state\":\"" << mme::risk_state_str(mm.get_risk_state()) << "\""
         << ",\"strategy\":\"" << json_escape(mm.get_strategy_name()) << "\""
         << "}";
 

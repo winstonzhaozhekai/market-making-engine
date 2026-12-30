@@ -23,8 +23,6 @@ public:
                                   int significant_figures = 3)
         : hist_(lowest_ns, highest_ns, significant_figures) {}
 
-    void track_event() { ++total_events_; }
-
     void record_latency(std::int64_t ns) {
         hist_.record_value(ns);
         ++total_events_;
@@ -41,7 +39,6 @@ public:
     }
 
     const HdrHistogram& histogram() const { return hist_; }
-    std::int64_t total_events() const { return total_events_; }
 
     void report_latency_percentiles(std::ostream& os = std::cout) const {
         if (hist_.total_count() == 0) {

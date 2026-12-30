@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -62,20 +61,6 @@ bool MatchingEngine::would_cross(Side incoming_side, Ticks price) const {
     return !bids_.empty() && price <= bids_.begin()->first;
 }
 
-bool MatchingEngine::can_increase_depth(Side side, Ticks price, int increase) const {
-    constexpr auto max_depth = std::numeric_limits<std::int64_t>::max();
-    // Even a book of maximum-sized orders fits below this count. Avoid a
-    // second price lookup on the normal path.
-    if (increase <= 0 || lookup_.size() < max_depth / std::numeric_limits<int>::max()) {
-        return true;
-    }
-    const auto fits = [&](const auto& book) {
-        const auto it = book.find(price);
-        return it == book.end() || it->second.total_qty <= max_depth - increase;
-    };
-    return side == Side::BUY ? fits(bids_) : fits(asks_);
-}
-
 void MatchingEngine::rest_order(const Order& order, int remaining, OrderStatus status, bool historical) {
     OrderNode* n = pool_alloc();
     *n = OrderNode{
@@ -106,13 +91,11 @@ int MatchingEngine::match_against_book(Side aggressor_side, Ticks limit_price,
                                        std::vector<FillEvent>& fills) {
     int remaining = qty;
 
-    // Per-side dispatch: BidBook and AskBook differ in comparator type, so
-    // we duplicate the loop body. The semantics are identical — walk
-    // best-priced levels first, fill FIFO at each level, unlink filled
+    // Walk best-priced levels first, fill FIFO at each level, unlink filled
     // makers, erase empty levels.
-    if (aggressor_side == Side::BUY) {
-        auto it = asks_.begin();
-        while (remaining > 0 && it != asks_.end() && it->first <= limit_price) {
+    const auto match = [&](auto& book, auto within_limit) {
+        auto it = book.begin();
+        while (remaining > 0 && it != book.end() && within_limit(it->first)) {
             Level& lvl = it->second;
             while (remaining > 0 && lvl.head) {
                 OrderNode* head = lvl.head;
@@ -144,45 +127,12 @@ int MatchingEngine::match_against_book(Side aggressor_side, Ticks limit_price,
                     pool_dealloc(head);
                 }
             }
-            if (lvl.empty()) it = asks_.erase(it);
+            if (lvl.empty()) it = book.erase(it);
             else             ++it;
         }
-    } else {
-        auto it = bids_.begin();
-        while (remaining > 0 && it != bids_.end() && it->first >= limit_price) {
-            Level& lvl = it->second;
-            while (remaining > 0 && lvl.head) {
-                OrderNode* head = lvl.head;
-                int fill_qty    = std::min(remaining, head->leaves_qty);
-                head->leaves_qty -= fill_qty;
-                head->updated_at  = ts;
-                lvl.total_qty    -= fill_qty;
-                remaining        -= fill_qty;
-
-                head->status = (head->leaves_qty == 0)
-                    ? OrderStatus::FILLED
-                    : OrderStatus::PARTIALLY_FILLED;
-
-                fills.push_back(FillEvent{
-                    head->order_id,
-                    aggressor_trade_id,
-                    head->side,
-                    head->price,
-                    fill_qty,
-                    head->leaves_qty,
-                    ts,
-                });
-
-                if (head->leaves_qty == 0) {
-                    lvl.unlink(head);
-                    lookup_.erase(head->order_id);
-                    pool_dealloc(head);
-                }
-            }
-            if (lvl.empty()) it = bids_.erase(it);
-            else             ++it;
-        }
-    }
+    };
+    if (aggressor_side == Side::BUY) match(asks_, [&](Ticks ask) { return ask <= limit_price; });
+    else                             match(bids_, [&](Ticks bid) { return bid >= limit_price; });
 
     return remaining;
 }
@@ -193,8 +143,7 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
 
     // A live id is rejected before matching, so a reused id cannot trade.
     if (!valid_quantities(order.original_qty, order.leaves_qty) ||
-        order.price <= 0 || contains(order.order_id) ||
-        (type != OrderType::IOC && !can_increase_depth(order.side, order.price, order.leaves_qty))) {
+        order.price <= 0 || contains(order.order_id)) {
         return result;
     }
 
@@ -226,14 +175,6 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
     }
 
     // LIMIT residual rests.
-    if (lookup_.count(order.order_id)) {
-        // Duplicate id — fills are real, residual dropped.
-        result.status = result.fills.empty()
-            ? OrderStatus::REJECTED
-            : OrderStatus::PARTIALLY_FILLED;
-        return result;
-    }
-
     result.status = result.fills.empty() ? OrderStatus::ACKNOWLEDGED : OrderStatus::PARTIALLY_FILLED;
     rest_order(order, remaining, result.status, false);
     return result;
@@ -242,8 +183,7 @@ SubmitResult MatchingEngine::add_order(Order order, OrderType type,
 void MatchingEngine::rest_displayed_order(const Order& order, std::vector<FillEvent>& maker_fills,
                                           std::vector<uint64_t>& withdrawn) {
     if (!valid_quantities(order.original_qty, order.leaves_qty) ||
-        order.price <= 0 || contains(order.order_id) ||
-        !can_increase_depth(order.side, order.price, order.leaves_qty)) {
+        order.price <= 0 || contains(order.order_id)) {
         throw std::runtime_error("Invalid or duplicate displayed order");
     }
     // Had our quotes been on the exchange, this order would have traded with
@@ -371,7 +311,6 @@ bool MatchingEngine::amend_order(uint64_t id, Ticks new_price, int new_total_qty
 
     const bool price_changed = (new_price != n->price);
     const int delta = new_qty - n->leaves_qty;
-    if (!can_increase_depth(n->side, new_price, price_changed ? new_qty : delta)) return false;
     n->original_qty = new_total_qty;
 
     if (!price_changed && delta <= 0) {

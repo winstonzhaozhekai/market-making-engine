@@ -20,7 +20,6 @@ class Accounting {
 public:
     Accounting(Instrument instrument, double initial_capital, FeeSchedule fees = {})
         : instrument_(instrument),
-          initial_capital_(initial_capital),
           cash_(initial_capital),
           fees_(fees) {}
 
@@ -116,7 +115,6 @@ public:
     double cost_basis() const { return cost_basis_; }
     int position() const { return position_; }
     double cash() const { return cash_; }
-    double initial_capital() const { return initial_capital_; }
 
     double gross_exposure(double mark_price) const {
         return std::abs(position_) * mark_price;
@@ -126,16 +124,8 @@ public:
         return position_ * mark_price;
     }
 
-    void reset_daily() {
-        realized_pnl_ = 0.0;
-        unrealized_pnl_ = 0.0;
-        total_fees_ = 0.0;
-        total_rebates_ = 0.0;
-    }
-
 private:
     Instrument instrument_;
-    double initial_capital_;
     double cash_;
     int    position_ = 0;
     double cost_basis_ = 0.0;
