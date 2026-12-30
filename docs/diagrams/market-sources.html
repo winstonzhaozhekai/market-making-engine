@@ -18,10 +18,10 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Architecture · ade46e2</p>
+    <p class="eyebrow">Architecture · 56c60e5</p>
     <h1>Four market sources, one event type</h1>
     <div class="diagram-container">
-      <svg viewBox="0 0 1024 532" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="market-sources-title market-sources-desc">
+      <svg viewBox="0 0 1024 552" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="market-sources-title market-sources-desc">
         <title id="market-sources-title">Four market sources, one event type</title>
         <desc id="market-sources-desc">Queue-reactive, ITCH, legacy and recorded sources all reach the maker as the same MarketDataEvent.</desc>
         <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
@@ -62,7 +62,7 @@
         <rect x="40" y="264" width="272" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="176" y="289" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Legacy</text>
         <text x="176" y="307" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">random-walk mid, 5 levels</text>
-        <text x="176" y="323" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">20% chance of an IOC per step</text>
+        <text x="176" y="323" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">20% chance of a trade per step</text>
         <rect x="40" y="376" width="272" height="72" rx="6" fill="#f4f7fb"/>
         <rect x="40" y="376" width="272" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="176" y="401" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Event-log replay</text>
@@ -70,8 +70,9 @@
         <text x="176" y="435" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fills checked against quotes</text>
         <rect x="432" y="152" width="200" height="72" rx="6" fill="#f4f7fb"/>
         <rect x="432" y="152" width="200" height="72" rx="6" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
-        <text x="532" y="185" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MatchingEngine</text>
-        <text x="532" y="203" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">one shared FIFO book</text>
+        <text x="532" y="177" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MatchingEngine</text>
+        <text x="532" y="195" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">one FIFO book</text>
+        <text x="532" y="211" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">legacy, replay: ours only</text>
         <rect x="744" y="152" width="240" height="72" rx="6" fill="#f4f7fb"/>
         <rect x="744" y="152" width="240" height="72" rx="6" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
         <text x="864" y="185" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MarketDataEvent</text>
@@ -81,15 +82,16 @@
         <text x="864" y="73" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MarketMakerT</text>
         <text x="864" y="91" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">on_market_data</text>
         <text x="984" y="452" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="end">Latency can be added to the queue-reactive and legacy sources only.</text>
-        <line x1="40" y1="488" x2="984" y2="488" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
-        <path d="M 40,508 L 68,508" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
-        <text x="76" y="512" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">The maker&#x27;s quotes</text>
-        <path d="M 219.60000000000002,508 L 247.60000000000002,508" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
-        <text x="255.60000000000002" y="512" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Market data or order flow</text>
-        <rect x="442.6" y="500" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
-        <text x="478.6" y="512" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Shared order book</text>
-        <rect x="616.0" y="500" width="28" height="16" rx="4" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
-        <text x="652.0" y="512" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Event passed to the maker</text>
+        <text x="984" y="472" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="end">With it on, a legacy IOC reaches the engine only when our quote beats the displayed price.</text>
+        <line x1="40" y1="508" x2="984" y2="508" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <path d="M 40,528 L 68,528" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
+        <text x="76" y="532" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">The maker&#x27;s quotes</text>
+        <path d="M 219.60000000000002,528 L 247.60000000000002,528" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="255.60000000000002" y="532" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Market data or order flow</text>
+        <rect x="442.6" y="520" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="478.6" y="532" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Order book</text>
+        <rect x="572.6" y="520" width="28" height="16" rx="4" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="608.6" y="532" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Event passed to the maker</text>
       </svg>
     </div>
   </div>

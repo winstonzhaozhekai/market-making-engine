@@ -18,7 +18,7 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Flowchart · ade46e2</p>
+    <p class="eyebrow">Flowchart · 56c60e5</p>
     <h1>One market update through the maker</h1>
     <div class="diagram-container">
       <svg viewBox="0 0 1024 876" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="market-update-title market-update-desc">
@@ -42,23 +42,24 @@
         <path d="M 488,532 L 712,532" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
         <rect x="587.84" y="508" width="24.32" height="16" rx="2" fill="#f4f7fb"/>
         <text x="600" y="520" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
-        <path d="M 472,656 L 840,656 Q 848,656 848,648 L 848,568" fill="none" stroke="#3d4f72" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 472,656 L 840,656 Q 848,656 848,648 L 848,568" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
         <rect x="563.36" y="632" width="73.28" height="16" rx="2" fill="#f4f7fb"/>
         <text x="600" y="644" fill="#4a6285" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO QUOTE</text>
         <rect x="136" y="32" width="336" height="56" rx="28" fill="#f4f7fb"/>
         <rect x="136" y="32" width="336" height="56" rx="28" fill="rgba(61,79,114,0.10)" stroke="#4a6285" stroke-width="1"/>
         <text x="304" y="57" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">New market update</text>
-        <text x="304" y="75" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">repeated sequence numbers are dropped</text>
+        <text x="304" y="75" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">repeated or older updates are dropped</text>
         <rect x="136" y="128" width="336" height="64" rx="6" fill="#f4f7fb"/>
         <rect x="136" y="128" width="336" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="304" y="157" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Book fills</text>
         <text x="304" y="175" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Accounting first, then ended orders</text>
         <rect x="136" y="232" width="336" height="64" rx="6" fill="#f4f7fb"/>
         <rect x="136" y="232" width="336" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
-        <text x="304" y="261" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Remove own quotes from the book</text>
-        <text x="304" y="279" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">strip_own: price on others only</text>
+        <text x="304" y="253" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Remove own quotes from the book</text>
+        <text x="304" y="271" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">strip_own: price exact at zero latency</text>
+        <text x="304" y="287" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">our size stays if queued behind others</text>
         <polygon points="304,336 488,388 304,440 120,388" fill="#f4f7fb"/><polygon points="304,336 488,388 304,440 120,388" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
-        <text x="304" y="394" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Two-sided, uncrossed?</text>
+        <text x="304" y="394" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Two-sided, bid &lt; ask?</text>
         <polygon points="304,480 488,532 304,584 120,532" fill="#f4f7fb"/><polygon points="304,480 488,532 304,584 120,532" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
         <text x="304" y="529" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Risk allows quoting?</text>
         <text x="304" y="547" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">7 rules, PnL at mid</text>
@@ -72,8 +73,9 @@
         <text x="304" y="775" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">limits, post-only, quote budget</text>
         <rect x="712" y="496" width="272" height="72" rx="6" fill="#f4f7fb"/>
         <rect x="712" y="496" width="272" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
-        <text x="848" y="529" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cancel both quotes</text>
-        <text x="848" y="547" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">risk rules still run</text>
+        <text x="848" y="521" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cancel both quotes</text>
+        <text x="848" y="539" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">bad book: 6 of 7 rules still run,</text>
+        <text x="848" y="555" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">once a two-sided book was seen</text>
         <text x="984" y="152" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="end">Fills come first, so a quote that trades</text>
         <text x="984" y="172" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="end">while its cancel is in flight still counts.</text>
         <path d="M 736,156 Q 620,176 480,160" fill="none" stroke="rgba(26,39,68,0.4)" stroke-width="1" stroke-dasharray="4,3"/><circle cx="480" cy="160" r="2" fill="#1a2744"/>
@@ -87,6 +89,8 @@
         <text x="199.8" y="856" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Step or decision</text>
         <path d="M 331.0,852 L 359.0,852" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
         <text x="367.0" y="856" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Next step</text>
+        <path d="M 454.8,852 L 482.8,852" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4"/>
+        <text x="490.8" y="856" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Only with pull_on_toxic, off by default</text>
       </svg>
     </div>
   </div>

@@ -18,10 +18,10 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Architecture · ade46e2</p>
+    <p class="eyebrow">Architecture · 56c60e5</p>
     <h1>WebSocket server threads</h1>
     <div class="diagram-container">
-      <svg viewBox="0 0 1024 556" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="websocket-threads-title websocket-threads-desc">
+      <svg viewBox="0 0 1024 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="websocket-threads-title websocket-threads-desc">
         <title id="websocket-threads-title">WebSocket server threads</title>
         <desc id="websocket-threads-desc">One I/O thread owns the socket, and each simulation runs on its own worker thread that posts frames back to it.</desc>
         <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
@@ -68,24 +68,26 @@
         <text x="512" y="259" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ping 5 s, idle limit 30 s</text>
         <rect x="408" y="320" width="208" height="72" rx="6" fill="#f4f7fb"/>
         <rect x="408" y="320" width="208" height="72" rx="6" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
-        <text x="512" y="353" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Outbound queue</text>
-        <text x="512" y="371" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1,024 frames, one writer</text>
+        <text x="512" y="345" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Outbound queue</text>
+        <text x="512" y="363" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">soft limit 1,024 frames</text>
+        <text x="512" y="379" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">one writer</text>
         <rect x="760" y="96" width="208" height="296" rx="6" fill="#f4f7fb"/>
         <rect x="760" y="96" width="208" height="296" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="864" y="217" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">run_simulation</text>
         <text x="864" y="235" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">own MarketSimulator</text>
         <text x="864" y="251" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">own MarketMaker</text>
         <text x="864" y="267" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">≤ 1,000 chart updates</text>
-        <text x="864" y="283" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">then one final frame</text>
+        <text x="864" y="283" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">then final frame or error</text>
         <text x="40" y="452" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Only the I/O thread touches the socket. The worker hands frames over with net::post.</text>
-        <text x="40" y="476" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">A full queue drops chart updates, but never status messages, errors or the final frame.</text>
-        <line x1="40" y1="512" x2="984" y2="512" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
-        <path d="M 40,532 L 68,532" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
-        <text x="76" y="536" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Hand-off between threads</text>
-        <path d="M 256.8,532 L 284.8,532" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
-        <text x="292.8" y="536" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Command or data</text>
-        <path d="M 417.8,532 L 445.8,532" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4"/>
-        <text x="453.8" y="536" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Signal only</text>
+        <text x="40" y="476" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">A full queue drops chart updates. Status messages, errors and the final frame always go in, even past the limit.</text>
+        <text x="40" y="500" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Stopping a run sets the flag, then the I/O thread waits for the worker to finish.</text>
+        <line x1="40" y1="536" x2="984" y2="536" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <path d="M 40,556 L 68,556" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
+        <text x="76" y="560" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Hand-off between threads</text>
+        <path d="M 256.8,556 L 284.8,556" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="292.8" y="560" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Command or data</text>
+        <path d="M 417.8,556 L 445.8,556" fill="none" stroke="#3d4f72" stroke-width="1.2" stroke-dasharray="5,4"/>
+        <text x="453.8" y="560" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Signal only</text>
       </svg>
     </div>
   </div>

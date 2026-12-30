@@ -18,10 +18,10 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Data structure · ade46e2</p>
+    <p class="eyebrow">Data structure · 56c60e5</p>
     <h1>Inside the matching engine</h1>
     <div class="diagram-container">
-      <svg viewBox="0 0 1024 684" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="matching-engine-title matching-engine-desc">
+      <svg viewBox="0 0 1024 704" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="matching-engine-title matching-engine-desc">
         <title id="matching-engine-title">Inside the matching engine</title>
         <desc id="matching-engine-desc">Order book levels in a sorted map, FIFO queues of slab-allocated orders, and a hash map that finds any order by id.</desc>
         <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
@@ -89,16 +89,17 @@
         <text x="668" y="543" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">4,096-node chunks; freed nodes return to a free list</text>
         <text x="40" y="500" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">The sell takes 5 from #101,</text>
         <text x="40" y="520" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">then 7 of the 10 in our quote.</text>
-        <text x="40" y="604" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">An amend keeps its place only at the same price with no added size. Any other amend goes to the back of the queue.</text>
-        <line x1="40" y1="640" x2="984" y2="640" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
-        <path d="M 40,660 L 68,660" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
-        <text x="76" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Incoming order</text>
-        <rect x="194.8" y="652" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
-        <text x="230.8" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">The maker&#x27;s order</text>
-        <path d="M 368.20000000000005,660 L 396.20000000000005,660" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
-        <text x="404.20000000000005" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Pointer or node lifecycle</text>
-        <rect x="591.2" y="652" width="28" height="16" rx="4" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
-        <text x="627.2" y="664" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Index or storage</text>
+        <text x="40" y="604" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">An accepted amend keeps its place only at the same price with no added size; any other goes to the back of the queue.</text>
+        <text x="40" y="624" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">A rejected amend changes nothing.</text>
+        <line x1="40" y1="660" x2="984" y2="660" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
+        <path d="M 40,680 L 68,680" fill="none" stroke="#1b4f9c" stroke-width="1.6"/>
+        <text x="76" y="684" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Incoming order</text>
+        <rect x="194.8" y="672" width="28" height="16" rx="4" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
+        <text x="230.8" y="684" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">The maker&#x27;s order</text>
+        <path d="M 368.20000000000005,680 L 396.20000000000005,680" fill="none" stroke="#3d4f72" stroke-width="1.2"/>
+        <text x="404.20000000000005" y="684" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Pointer or node lifecycle</text>
+        <rect x="591.2" y="672" width="28" height="16" rx="4" fill="rgba(26,39,68,0.05)" stroke="#3d4f72" stroke-width="1"/>
+        <text x="627.2" y="684" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Index or storage</text>
       </svg>
     </div>
   </div>

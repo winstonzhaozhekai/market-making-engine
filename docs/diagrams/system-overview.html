@@ -18,12 +18,12 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Architecture · ade46e2</p>
+    <p class="eyebrow">Architecture · 56c60e5</p>
     <h1>System overview</h1>
     <div class="diagram-container">
       <svg viewBox="0 0 1024 712" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-overview-title system-overview-desc">
         <title id="system-overview-title">System overview</title>
-        <desc id="system-overview-desc">One driver loop passes each market event from the simulator to the market maker, whose quotes rest in the same order book as the market flow.</desc>
+        <desc id="system-overview-desc">A driver loop passes each market event from the simulator to the market maker. With the default source, the maker&#x27;s quotes share one order book with the market flow.</desc>
         <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3d4f72"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1b4f9c"/></marker></defs>
         <rect width="100%" height="100%" fill="#f4f7fb"/>
         <rect x="40" y="176" width="432" height="344" rx="8" fill="rgba(26,39,68,0.02)" stroke="rgba(26,39,68,0.22)" stroke-width="1"/>
@@ -67,12 +67,14 @@
         <text x="144" y="91" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">localhost:3000</text>
         <rect x="376" y="40" width="272" height="72" rx="6" fill="#f4f7fb"/>
         <rect x="376" y="40" width="272" height="72" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
-        <text x="512" y="73" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Driver loop</text>
-        <text x="512" y="91" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CLI · WsSession · itch_replay</text>
+        <text x="512" y="65" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Driver loop</text>
+        <text x="512" y="83" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CLI · WsSession · itch_replay</text>
+        <text x="512" y="99" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">dashboard uses WsSession only</text>
         <rect x="64" y="224" width="384" height="64" rx="6" fill="#f4f7fb"/>
         <rect x="64" y="224" width="384" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
-        <text x="256" y="253" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Market source</text>
-        <text x="256" y="271" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">queue-reactive · legacy · log replay · ITCH</text>
+        <text x="256" y="245" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Market source</text>
+        <text x="256" y="263" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">queue-reactive · legacy · log replay · ITCH</text>
+        <text x="256" y="279" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">legacy sends only IOCs; log replay sends nothing</text>
         <rect x="64" y="328" width="384" height="64" rx="6" fill="#f4f7fb"/>
         <rect x="64" y="328" width="384" height="64" rx="6" fill="rgba(27,79,156,0.08)" stroke="#1b4f9c" stroke-width="1"/>
         <text x="256" y="357" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">MatchingEngine</text>
@@ -84,7 +86,7 @@
         <rect x="576" y="224" width="384" height="64" rx="6" fill="#f4f7fb"/>
         <rect x="576" y="224" width="384" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="768" y="253" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Accounting</text>
-        <text x="768" y="271" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">position, PnL, fees and rebates</text>
+        <text x="768" y="271" fill="#3d4f72" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">position, PnL; fee and rebate rates are 0</text>
         <rect x="576" y="328" width="384" height="64" rx="6" fill="#f4f7fb"/>
         <rect x="576" y="328" width="384" height="64" rx="6" fill="#ffffff" stroke="#1a2744" stroke-width="1"/>
         <text x="768" y="357" fill="#1a2744" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">RiskManager</text>

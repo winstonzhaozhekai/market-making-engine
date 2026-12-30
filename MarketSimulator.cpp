@@ -255,7 +255,8 @@ MarketDataEvent MarketSimulator::produce_raw_md_event() {
 // matched-and-visible fills attached. MM therefore observes:
 //   - book state stale by ~feed_latency relative to current sim_clock
 //   - orders posted ack_latency-deferred before they can be hit
-//   - fills reported feed_latency + matching_latency after match time
+//   - fills reported ~matching_latency after match time; they skip the feed
+//     delay, so a fill can arrive with a book older than the trade itself
 MarketDataEvent MarketSimulator::generate_event_with_latency() {
     constexpr std::int64_t kProductionStepNs = 1000;  // 1 µs / event
     auto& L = *latency_;

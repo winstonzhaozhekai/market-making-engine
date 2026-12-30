@@ -59,7 +59,7 @@ cmake --preset release && cmake --build --preset release
 
 ## Architecture
 
-![System overview: a driver loop passes each market event from MarketSimulator to MarketMakerT, whose quotes rest in the same matching engine as the market flow](docs/diagrams/system-overview.png)
+![System overview: a driver loop passes each market event from MarketSimulator to MarketMakerT; with the default source, its quotes rest in the same matching engine as the market flow](docs/diagrams/system-overview.png)
 
 - `MarketSimulator`: Generates LOB snapshots/trades, routes simulated aggressive flow into `MatchingEngine`, supports log write/replay.
 - `MatchingEngine`: Stores MM resting orders and matches incoming flow with price-time priority.

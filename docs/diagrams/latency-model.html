@@ -18,7 +18,7 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Sequence · ade46e2</p>
+    <p class="eyebrow">Sequence · 56c60e5</p>
     <h1>Where latency is added</h1>
     <div class="diagram-container">
       <svg viewBox="0 0 1024 764" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="latency-model-title latency-model-desc">
@@ -85,7 +85,7 @@
         <text x="652" y="348" fill="#1b4f9c" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">ack delay</text>
         <text x="652" y="520" fill="#1b4f9c" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">matching delay</text>
         <text x="40" y="668" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">All three delays default to zero. Orders then go straight to the engine and none of this runs.</text>
-        <text x="40" y="692" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">A cancel or replace of a live order also waits the ack delay. A cancelled quote counts as exposure until its final report.</text>
+        <text x="40" y="692" fill="#1a2744" font-size="14" font-style="italic" font-family="'Geist', system-ui, sans-serif" text-anchor="start">A cancel or replace of a live order also waits the ack delay. A cancelled quote blocks a new one on that side until its final report.</text>
         <line x1="40" y1="720" x2="984" y2="720" stroke="rgba(26,39,68,0.1)" stroke-width="0.8"/>
         <rect x="40" y="732" width="28" height="16" rx="4" fill="rgba(27,79,156,0.35)" stroke="#1b4f9c" stroke-width="1"/>
         <text x="76" y="744" fill="#3d4f72" font-size="11" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Time spent waiting</text>
