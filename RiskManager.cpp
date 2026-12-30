@@ -46,14 +46,17 @@ RiskRuleResult RiskManager::eval_max_notional_exposure(const Accounting& acct, d
     return {RiskRuleId::MaxNotionalExposure, level, current, limit, "gross_exposure"};
 }
 
-RiskRuleResult RiskManager::eval_max_drawdown(const Accounting& acct) {
+RiskRuleResult RiskManager::eval_max_drawdown(const Accounting& acct, Ticks best_bid, Ticks best_ask) {
     double pnl = acct.net_pnl();
 
-    if (!hwm_initialized_) {
-        high_water_mark_ = pnl;
-        hwm_initialized_ = true;
-    } else if (pnl > high_water_mark_) {
-        high_water_mark_ = pnl;
+    // The peak never falls, so one absurd quote must not set it. When the spread rule
+    // rejects the market, count only the PnL of exiting at its near side (the bid if
+    // long, the ask if short). A one-sided, locked or crossed book sets no peak.
+    if (best_bid > 0 && best_ask > best_bid) {
+        const RiskRuleResult spread = eval_max_quote_spread(best_bid, best_ask);
+        const double exit_cost = spread.level == RiskState::Breached
+            ? std::abs(acct.position()) * spread.current_value / 2.0 : 0.0;
+        high_water_mark_ = std::max(high_water_mark_, pnl - exit_cost);  // a NaN never wins
     }
 
     drawdown_ = high_water_mark_ - pnl;
@@ -147,7 +150,7 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
     last_results_.clear();
     last_results_.push_back(eval_max_net_position(acct));
     last_results_.push_back(eval_max_notional_exposure(acct, mark_price));
-    last_results_.push_back(eval_max_drawdown(acct));
+    last_results_.push_back(eval_max_drawdown(acct, best_bid, best_ask));
     last_results_.push_back(eval_max_quote_rate(md.timestamp));
     last_results_.push_back(eval_max_cancel_rate(md.timestamp));
     last_results_.push_back(eval_stale_market_data(md.timestamp));

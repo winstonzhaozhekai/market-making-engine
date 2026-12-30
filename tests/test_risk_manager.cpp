@@ -452,3 +452,85 @@ TEST(RiskManager, nan_input_fails_closed) {
                           std::numeric_limits<double>::quiet_NaN()),
               RiskState::Breached);
 }
+
+namespace {
+
+// Holds 500 shares from $100 and feeds one quote a second, marked at the mid as
+// MarketMakerT does. A short position sees the prices mirrored around $100.
+struct HeldPosition {
+    explicit HeldPosition(Side s) : side(s) { acct.on_fill(s, T(100.0), 500, true); }
+
+    RiskState quote(double bid, double ask) {
+        if (side == Side::SELL) {
+            const double mirrored_bid = 200.0 - ask;
+            ask = 200.0 - bid;
+            bid = mirrored_bid;
+        }
+        mid = (bid + ask) / 2;
+        acct.mark_to_market(mid);
+        return evaluate(T(bid), T(ask));
+    }
+    // Zero prices are how MarketMakerT reports a one-sided book: the mark stays put.
+    RiskState evaluate(Ticks bid, Ticks ask) {
+        ++seq;
+        return rm.evaluate(acct, make_md(100.0, 100.0, offset_ms(1000 * seq), seq), mid, bid, ask, bid < ask);
+    }
+    // Ten seconds of the real market, longer than the cooldown.
+    RiskState calm() {
+        RiskState state{};
+        for (int i = 0; i < 10; ++i) state = quote(99.95, 100.05);
+        return state;
+    }
+
+    Side side;
+    RiskManager rm;  // $10,000 drawdown, $0.50 spread, 5 s cooldown
+    Accounting acct{100000.0};
+    double mid = 100.0;
+    int seq = 0;
+};
+
+}  // namespace
+
+// The peak never falls, so an absurd price that sets it blocks quoting for good.
+TEST(RiskManager, stub_quote_does_not_set_the_profit_peak) {
+    for (const Side side : {Side::BUY, Side::SELL}) {
+        HeldPosition h(side);
+        EXPECT_EQ(h.quote(99.95, 160.0), RiskState::Breached);  // as the very first event
+        EXPECT_EQ(h.calm(), RiskState::Normal);
+        h.quote(99.95, 160.0);
+        h.evaluate(0, 0);  // one-sided, still marked at the stub quote's mid
+        EXPECT_EQ(h.calm(), RiskState::Normal);
+        EXPECT_EQ(h.quote(40.0, 100.05), RiskState::Breached);  // a false loss passes too
+        EXPECT_EQ(h.calm(), RiskState::Normal);
+    }
+}
+
+TEST(RiskManager, crossed_book_does_not_set_the_profit_peak) {
+    for (const Side side : {Side::BUY, Side::SELL}) {
+        HeldPosition h(side);
+        h.quote(150.0, 100.05);
+        EXPECT_EQ(h.calm(), RiskState::Normal);
+        h.quote(150.0, 100.05);
+        EXPECT_EQ(h.calm(), RiskState::Normal);
+    }
+}
+
+// Expensive stocks trade wider than the spread limit all day; a profit made and
+// lost there is a real drawdown, measured from the price we could have exited at.
+TEST(RiskManager, rally_in_a_wide_market_counts_toward_drawdown) {
+    for (const Side side : {Side::BUY, Side::SELL}) {
+        HeldPosition h(side);
+        for (int i = 0; i <= 30; ++i) h.quote(99.70 + i, 100.30 + i);
+        for (int i = 30; i >= 0; --i) h.quote(99.70 + i, 100.30 + i);
+        EXPECT_EQ(h.calm(), RiskState::Breached);
+        EXPECT_NEAR(h.rm.current_drawdown(), 500 * 29.70, 0.01);
+    }
+}
+
+TEST(RiskManager, nan_pnl_is_a_breach_and_does_not_stick) {
+    HeldPosition h(Side::BUY);
+    h.acct.mark_to_market(std::numeric_limits<double>::quiet_NaN());
+    EXPECT_EQ(h.evaluate(0, 0), RiskState::Breached);
+    EXPECT_EQ(h.evaluate(T(99.95), T(100.05)), RiskState::Breached);
+    EXPECT_EQ(h.calm(), RiskState::Normal);
+}

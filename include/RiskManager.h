@@ -81,7 +81,6 @@ private:
 
     double high_water_mark_ = 0.0;
     double drawdown_ = 0.0;
-    bool hwm_initialized_ = false;
 
     RingBuffer<std::chrono::system_clock::time_point> quote_timestamps_;
     std::size_t quotes_posted_ = 0;
@@ -97,7 +96,7 @@ private:
 
     RiskRuleResult eval_max_net_position(const Accounting& acct);
     RiskRuleResult eval_max_notional_exposure(const Accounting& acct, double mark_price);
-    RiskRuleResult eval_max_drawdown(const Accounting& acct);
+    RiskRuleResult eval_max_drawdown(const Accounting& acct, Ticks best_bid, Ticks best_ask);
     RiskRuleResult eval_max_quote_rate(std::chrono::system_clock::time_point now);
     void expire_quotes(std::chrono::system_clock::time_point now);
     RiskRuleResult eval_max_cancel_rate(std::chrono::system_clock::time_point now);
