@@ -71,8 +71,10 @@ int main() {
         session_config.heartbeat_interval = std::chrono::seconds(5);
         session_config.inactivity_timeout = std::chrono::seconds(30);
 
-        WebSocketServer server(ioc, tcp::endpoint(tcp::v4(), 8080), session_config);
-        std::cout << "WebSocket server starting on port 8080..." << std::endl;
+        // There is no login, so accept connections from this machine only. A web page
+        // open in a local browser can still connect: sessions must not touch files.
+        WebSocketServer server(ioc, tcp::endpoint(net::ip::address_v4::loopback(), 8080), session_config);
+        std::cout << "WebSocket server starting on localhost:8080..." << std::endl;
         server.run();
         ioc.run();
     } catch (const std::exception& e) {

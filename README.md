@@ -134,7 +134,7 @@ Sweep feed latency (lognormal, 50 µs mean, 25 µs stddev) to see fill-rate degr
 
 ### WebSocket server + frontend
 
-1. Start server (port `8080`):
+1. Start server (port `8080`, this machine only; from another machine use `ssh -L 8080:localhost:8080 <host>`):
 
 ```bash
 ./build/release/WebSocketServer
