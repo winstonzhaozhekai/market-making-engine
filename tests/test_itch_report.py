@@ -42,6 +42,12 @@ def main(binary):
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "sample.itch"
         path.write_bytes(tape)
+        alias = Path(temp) / "report.csv"
+        alias.symlink_to(path)
+        for output in (alias, path):
+            result = report(binary, path, "--report-path", str(output))
+            assert result.returncode != 0 and path.read_bytes() == tape, result
+
         result = report(binary, path)
         assert result.returncode == 0, result.stderr
         summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
@@ -100,6 +106,23 @@ def main(binary):
         result = report(binary, path)
         assert result.returncode == 0, result.stderr
         assert len(rows(result.stdout, "fill_log")) == 1, result.stdout
+
+        # The halt can end the tape. A quiet reopening must let the maker repost
+        # before the first crossing order, even with no other book updates.
+        book = directory + add(start, 1, b"B", 999900) + add(start, 2, b"S", 1000100)
+        for kind, halt, resume in [(b"H", b"H     ", b"T     "), (b"h", b"QH", b"QT")]:
+            stopped = book + frame(kind, start + 1, b"TEST    " + halt)
+            path.write_bytes(stopped)
+            result = report(binary, path)
+            assert result.returncode == 0, result.stderr
+            assert int(rows(result.stdout, "inventory_trace")[-1]["ts_ns"]) == start + 1
+
+            path.write_bytes(stopped + frame(kind, start + 2, b"TEST    " + resume)
+                             + add(start + 3, 3, b"S", 999900))
+            result = report(binary, path)
+            assert result.returncode == 0, result.stderr
+            summary = {r["metric"]: r["value"] for r in rows(result.stdout, "summary")}
+            assert summary["events_processed"] == "4" and summary["fills_count"] == "1", summary
 
         for bad_end in (b"\x00", add(start - 1, 5, b"B", 999700)):
             path.write_bytes(tape + bad_end)

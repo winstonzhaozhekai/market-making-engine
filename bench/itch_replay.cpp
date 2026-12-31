@@ -24,6 +24,7 @@
 
 #include "MarketSimulator.h"
 #include "include/BacktestMetrics.h"
+#include "include/FilePaths.h"
 #include "include/HeuristicStrategy.h"
 #include "include/Logger.h"
 #include "include/MarketMakerT.h"
@@ -279,6 +280,9 @@ int run_replay(const Args& args, StrategyT& strategy) {
 
 int main(int argc, char* argv[]) try {
     const Args args = parse_args(argc, argv);
+    if (mme::same_file(args.tape_path, args.report_path)) {
+        throw std::invalid_argument("--report-path must not name the same file as --tape");
+    }
     if (args.strategy == "avellaneda-stoikov") {
         AvellanedaStoikovStrategy strategy;
         return run_replay(args, strategy);

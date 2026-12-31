@@ -16,6 +16,7 @@
 class Logger {
 public:
     virtual ~Logger() = default;
+    virtual bool close() { return true; }
     virtual void on_fill(const FillEvent& fill, const Instrument& ins,
                          int position, double cash,
                          double realized_pnl, double unrealized_pnl) = 0;

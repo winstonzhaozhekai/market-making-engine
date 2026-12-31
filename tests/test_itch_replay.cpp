@@ -564,15 +564,21 @@ TEST(ItchReplayMm, HaltPullsQuotesAndRejectsNewOnesUntilTradingResumes) {
                                OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
 
     const auto halted = sim.generate_event();
+    EXPECT_EQ(halted.exchange_timestamp_ns, 2);
     EXPECT_EQ(halted.inactive_order_ids, std::vector<uint64_t>{kMmOrderTag | 1});
     EXPECT_TRUE(halted.mm_fills.empty());
     EXPECT_EQ(sim.submit_order(make_mm_order(2, Side::BUY, 9990, 5, halted.timestamp),
                                OrderType::POST_ONLY), OrderStatus::REJECTED);
 
+    const auto during = sim.generate_event();
+    EXPECT_EQ(during.exchange_timestamp_ns, 3);
+    EXPECT_TRUE(during.mm_fills.empty());
+    EXPECT_TRUE(during.inactive_order_ids.empty());
     const auto resumed = sim.generate_event();
-    EXPECT_EQ(resumed.exchange_timestamp_ns, 5);
+    EXPECT_EQ(resumed.exchange_timestamp_ns, 4);
     EXPECT_EQ(sim.submit_order(make_mm_order(3, Side::BUY, 9990, 5, resumed.timestamp),
                                OrderType::POST_ONLY), OrderStatus::ACKNOWLEDGED);
+    EXPECT_EQ(sim.generate_event().exchange_timestamp_ns, 5);
 }
 
 TEST(ItchReplayMm, MmJoiningAfterItchSitsBehindInFifo) {

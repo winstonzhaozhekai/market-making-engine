@@ -93,6 +93,11 @@ MarketSimulator::MarketSimulator(const SimulationConfig& cfg)
 
 MarketSimulator::~MarketSimulator() = default;
 
+bool MarketSimulator::close_event_log() {
+    auto log = std::move(event_logger_);
+    return !log || log->close();
+}
+
 void MarketSimulator::initialize_order_book() {
     std::uniform_int_distribution<int> size_dist(1, 10);
     bid_levels_.reserve(5);
@@ -1007,6 +1012,7 @@ void MarketSimulator::step_itch_replay(std::vector<Trade>& trades, std::vector<F
                 }
                 for (auto i = first; i < withdrawn.size(); ++i) matching_engine.cancel_order(withdrawn[i]);
             }
+            if (was_halted != st.halted()) applied = true;
             continue;
         }
 

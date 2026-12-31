@@ -38,6 +38,7 @@ public:
         impl_.on_market_data(md, simulator);
     }
     void settle(MarketSimulator& simulator) { impl_.settle(simulator); }
+    bool close_log() { return logger_->close(); }
     void report() { impl_.report(); }
 
     double get_cash()               const { return impl_.get_cash(); }
@@ -47,6 +48,8 @@ public:
     double get_realized_pnl()       const { return impl_.get_realized_pnl(); }
     double get_total_pnl()          const { return impl_.get_total_pnl(); }
     int    get_total_fills()        const { return impl_.get_total_fills(); }
+    int64_t get_fill_volume()       const { return impl_.get_fill_volume(); }
+    int64_t get_partial_fill_volume() const { return impl_.get_partial_fill_volume(); }
     double get_inventory_skew()     const { return impl_.get_inventory_skew(); }
     double get_fees()               const { return impl_.get_fees(); }
     double get_rebates()            const { return impl_.get_rebates(); }

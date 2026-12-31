@@ -23,6 +23,7 @@ public:
     explicit MarketSimulator(const SimulationConfig& config);
     ~MarketSimulator();
     MarketDataEvent generate_event();
+    bool close_event_log();
 
     // `type` is the realistic exchange order-type flag. The market maker
     // passes POST_ONLY; simulated counterparties call the engine directly.

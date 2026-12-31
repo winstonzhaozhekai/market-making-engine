@@ -191,6 +191,7 @@ TEST(BinaryLogRoundTrip, OversizedRejectionListDropsOneRecordAndReplayRefusesThe
         EXPECT_EQ(logger.drops(), 1u);
         ev.inactive_order_ids = {123};
         logger.log_event(ev);
+        EXPECT_FALSE(logger.close());
     }
     MdLogReader reader(path);
     const auto saved = reader.next();

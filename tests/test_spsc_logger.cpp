@@ -175,6 +175,7 @@ TEST(SpscLogger, ReportsLostRecordsOnClose) {
     {
         SpscLogger logger(path, 64);  // smaller than one FILL record
         logger.on_fill(FillEvent{}, Instrument(0.01), 0, 0.0, 0.0, 0.0);
+        EXPECT_FALSE(logger.close());
     }
     EXPECT_NE(testing::internal::GetCapturedStderr().find("dropped 1 records"), std::string::npos);
 

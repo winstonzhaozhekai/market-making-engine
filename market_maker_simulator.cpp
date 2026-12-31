@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
-#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -14,6 +13,7 @@
 #include <unistd.h>
 #include "MarketSimulator.h"
 #include "MarketMaker.h"
+#include "include/FilePaths.h"
 #include "include/Logger.h"
 #include "include/SimulationConfig.h"
 #include "include/HeuristicStrategy.h"
@@ -182,16 +182,6 @@ bool read_arg_value(int argc, char* argv[], int& i, std::string& out) {
 std::string strategy_name = "heuristic";
 std::string engine_log_path;
 double maker_rebate = 0.0;
-
-// True when two paths name the same file, including through links or `..`.
-bool same_file(const std::string& a, const std::string& b) {
-    if (a.empty() || b.empty()) return false;
-    std::error_code ec_a, ec_b;
-    if (std::filesystem::equivalent(a, b, ec_a)) return true;
-    const auto ca = std::filesystem::weakly_canonical(a, ec_a);
-    const auto cb = std::filesystem::weakly_canonical(b, ec_b);
-    return !ec_a && !ec_b && ca == cb;
-}
 
 SimulationConfig parse_args(int argc, char* argv[]) {
     SimulationConfig config;
@@ -386,8 +376,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     // Writers truncate on open: one file must never be both input and output.
-    if (same_file(engine_log_path, config.replay_log_path) ||
-        same_file(engine_log_path, config.event_log_path)) {
+    if (mme::same_file(engine_log_path, config.replay_log_path) ||
+        mme::same_file(engine_log_path, config.event_log_path)) {
         std::cerr << "--engine-log must not name the same file as --replay or --event-log\n";
         return 1;
     }
@@ -419,9 +409,6 @@ int main(int argc, char* argv[]) {
         double sum_bid = 0.0;
         double sum_ask = 0.0;
         int64_t total_trade_volume = 0;
-        int64_t total_partial_fill_volume = 0;
-        int64_t total_mm_fill_volume = 0;
-        int64_t total_mm_fill_count = 0;
         uint64_t checksum = 1469598103934665603ULL;
 
         while (running && processed < config.iterations) {
@@ -457,13 +444,8 @@ int main(int argc, char* argv[]) {
                          << instrument.to_price(trade.price) << ":" << trade.size;
             }
             for (const auto& fill : md.partial_fills) {
-                total_partial_fill_volume += fill.filled_size;
                 event_fp << "|F:" << fill.order_id << ":" << std::fixed << std::setprecision(6)
                          << instrument.to_price(fill.price) << ":" << fill.filled_size << ":" << fill.remaining_size;
-            }
-            for (const auto& fill : md.mm_fills) {
-                total_mm_fill_volume += fill.fill_qty;
-                ++total_mm_fill_count;
             }
             checksum = update_fnv1a(checksum, event_fp.str());
 
@@ -477,6 +459,10 @@ int main(int argc, char* argv[]) {
         }
 
         mm.settle(simulator);
+        const bool events_ok = simulator.close_event_log();
+        const bool engine_ok = mm.close_log();
+        if (!events_ok || !engine_ok) return 1;
+
         const double avg_bid = processed == 0 ? 0.0 : (sum_bid / processed);
         const double avg_ask = processed == 0 ? 0.0 : (sum_ask / processed);
         std::cout << std::fixed << std::setprecision(6);
@@ -489,9 +475,9 @@ int main(int argc, char* argv[]) {
                   << " avg_bid=" << avg_bid
                   << " avg_ask=" << avg_ask
                   << " trade_volume=" << total_trade_volume
-                  << " partial_fill_volume=" << total_partial_fill_volume
-                  << " mm_fill_count=" << total_mm_fill_count
-                  << " mm_fill_volume=" << total_mm_fill_volume
+                  << " partial_fill_volume=" << mm.get_partial_fill_volume()
+                  << " mm_fill_count=" << mm.get_total_fills()
+                  << " mm_fill_volume=" << mm.get_fill_volume()
                   << " checksum=" << checksum
                   << "\n";
 

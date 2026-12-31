@@ -125,11 +125,6 @@ public:
                 return;
             }
             cancel_all_orders(simulator, md.timestamp);
-            // After a max loss, stop for good once flat with nothing left that could fill.
-            if (risk_manager_.max_loss_hit() && accounting_.position() == 0 &&
-                !active_orders_[0] && !active_orders_[1]) {
-                risk_manager_.engage_kill_switch();
-            }
             return;
         }
 
@@ -139,8 +134,20 @@ public:
     // End of run: book executions whose reports are still in flight, so the
     // final position and PnL include everything that traded before the stop.
     void settle(MarketSimulator& simulator) {
-        for (const auto& fill : simulator.settle_fills()) on_fill(fill);
-        if (has_last_event_) accounting_.mark_to_market(get_mark_price());
+        const auto fills = simulator.settle_fills();
+        for (const auto& fill : fills) on_fill(fill);
+        // A final cancel or reject may still be in transit. Only landed orders can remain live.
+        for (auto& slot : active_orders_) {
+            if (slot && !simulator.get_matching_engine().contains(slot->order_id)) slot.reset();
+        }
+        if (!fills.empty() && has_last_event_) {
+            const double mark = get_mark_price();
+            accounting_.mark_to_market(mark);
+            risk_manager_.revalue_after_fills(accounting_, mark,
+                                             two_sided_ ? last_bid_price_ : 0,
+                                             two_sided_ ? last_ask_price_ : 0);
+        }
+        stop_if_flat();
     }
 
     void report() {
@@ -196,6 +203,8 @@ public:
     double get_realized_pnl()   const { return accounting_.realized_pnl(); }
     double get_total_pnl()      const { return accounting_.net_pnl(); }
     int    get_total_fills()    const { return total_fills_; }
+    int64_t get_fill_volume() const { return fill_volume_; }
+    int64_t get_partial_fill_volume() const { return partial_fill_volume_; }
     std::size_t quotes_posted() const { return risk_manager_.quotes_posted(); }
     double get_inventory_skew() const {
         const double skew_factor = 0.001;
@@ -223,6 +232,8 @@ private:
 
     void on_fill(const FillEvent& fill) {
         ++total_fills_;
+        fill_volume_ += fill.fill_qty;
+        if (fill.leaves_qty > 0) partial_fill_volume_ += fill.fill_qty;
 
         accounting_.on_fill(fill.side, fill.price, fill.fill_qty, /*is_maker=*/true);
 
@@ -250,6 +261,14 @@ private:
     void cancel_all_orders(MarketSimulator& simulator, std::chrono::system_clock::time_point now) {
         cancel_side(Side::BUY, simulator, now);
         cancel_side(Side::SELL, simulator, now);
+        stop_if_flat();
+    }
+
+    void stop_if_flat() {
+        if (risk_manager_.max_loss_hit() && accounting_.position() == 0 &&
+            !active_orders_[0] && !active_orders_[1]) {
+            risk_manager_.engage_kill_switch();
+        }
     }
 
     // Raw market data shows our own resting quotes (QueueReactive, ITCH).
@@ -410,6 +429,8 @@ private:
     int64_t last_processed_sequence_ = 0;
     uint64_t order_counter_ = 0;
     int total_fills_ = 0;
+    int64_t fill_volume_ = 0;
+    int64_t partial_fill_volume_ = 0;
 };
 
 } // namespace mme

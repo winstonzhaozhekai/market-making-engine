@@ -173,6 +173,25 @@ TEST(RiskManager, test_stale_market_data_first_tick) {
     EXPECT_EQ(rm.evaluate(acct, md, 100.05), RiskState::Normal);
 }
 
+TEST(RiskManager, settlement_keeps_the_last_market_gap) {
+    RiskConfig cfg;
+    cfg.max_drawdown = 1.0;
+    RiskManager rm(cfg);
+    Accounting acct(100000.0);
+    rm.evaluate(acct, make_md(99.99, 100.01, base_time()), 100.0);
+    auto stale = make_md(99.99, 100.01, offset_ms(6000), 2);
+    ASSERT_EQ(rm.evaluate(acct, stale, 100.0), RiskState::Breached);
+
+    acct.on_fill(Side::BUY, T(101.0), 2, true);
+    acct.mark_to_market(100.0);
+    rm.revalue_after_fills(acct, 100.0, stale.best_bid_price, stale.best_ask_price);
+    EXPECT_DOUBLE_EQ(rm.current_drawdown(), 2.0);
+    EXPECT_FALSE(rm.max_loss_hit());
+    EXPECT_FALSE(rm.reduce_only());
+    rm.evaluate(acct, make_md(99.99, 100.01, offset_ms(6001), 3), 100.0);
+    EXPECT_TRUE(rm.max_loss_hit());
+}
+
 TEST(RiskManager, test_max_quote_spread_breached) {
     RiskConfig cfg;
     cfg.max_quote_spread = 0.10;

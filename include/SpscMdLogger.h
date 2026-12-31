@@ -60,9 +60,12 @@ public:
         drain_ = std::thread([this] { drain_loop(); });
     }
 
-    ~SpscMdLogger() {
+    ~SpscMdLogger() { close(); }
+
+    bool close() {
+        if (!drain_.joinable()) return out_ && drops() == 0;
         stop_.store(true, std::memory_order_release);
-        if (drain_.joinable()) drain_.join();
+        drain_.join();
         flush_ring_to_file();
         // The end record proves the capture is complete and says what was lost.
         char buf[mme_log::framed_size(sizeof(uint64_t))];
@@ -70,7 +73,10 @@ public:
         mme_log::put<uint64_t>(w, drops());
         out_.write(buf, sizeof(buf));
         out_.flush();
+        out_.close();
         if (!out_) std::cerr << "SpscMdLogger: write failed; the capture is incomplete\n";
+        if (drops() > 0) std::cerr << "SpscMdLogger: dropped " << drops() << " records\n";
+        return out_ && drops() == 0;
     }
 
     SpscMdLogger(const SpscMdLogger&) = delete;

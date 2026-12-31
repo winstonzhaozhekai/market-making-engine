@@ -157,6 +157,26 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
     if (include_spread) {
         last_results_.push_back(eval_max_quote_spread(best_bid, best_ask));
     }
+    return update_state(include_spread);
+}
+
+void RiskManager::revalue_after_fills(const Accounting& acct, double mark_price,
+                                      Ticks best_bid, Ticks best_ask) {
+    // Settlement changes exposure and equity, but the last market gap and spread still apply.
+    bool include_spread = false;
+    for (auto& rule : last_results_) {
+        switch (rule.rule_id) {
+            case RiskRuleId::MaxNetPosition:      rule = eval_max_net_position(acct); break;
+            case RiskRuleId::MaxNotionalExposure: rule = eval_max_notional_exposure(acct, mark_price); break;
+            case RiskRuleId::MaxDrawdown:         rule = eval_max_drawdown(acct, best_bid, best_ask); break;
+            case RiskRuleId::MaxQuoteSpread:      include_spread = true; break;
+            default: break;
+        }
+    }
+    update_state(include_spread);
+}
+
+RiskState RiskManager::update_state(bool include_spread) {
     if (state_ == RiskState::KillSwitch) {
         return state_;
     }
@@ -190,7 +210,7 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
         case RiskState::Warning:
             if (worst == RiskState::Breached) {
                 state_ = RiskState::Breached;
-                breach_timestamp_ = md.timestamp;
+                breach_timestamp_ = last_md_timestamp_;
                 breach_timestamp_set_ = true;
             } else {
                 state_ = worst; // Normal or Warning
@@ -198,7 +218,7 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
             break;
         case RiskState::Breached: {
             if (worst == RiskState::Breached || !breach_timestamp_set_) {
-                breach_timestamp_ = md.timestamp;
+                breach_timestamp_ = last_md_timestamp_;
                 breach_timestamp_set_ = true;
             }
             // Recover once cooldown elapsed AND every rule is Normal, except
@@ -212,7 +232,7 @@ RiskState RiskManager::evaluate(const Accounting& acct, const MarketDataEvent& m
                              r.rule_id == RiskRuleId::MaxNotionalExposure));
                 });
             if (recoverable && breach_timestamp_set_ && !max_loss_hit_) {
-                auto elapsed = std::chrono::duration<double>(md.timestamp - breach_timestamp_);
+                auto elapsed = std::chrono::duration<double>(last_md_timestamp_ - breach_timestamp_);
                 if (elapsed.count() >= config_.cooldown_seconds) {
                     state_ = worst;
                     inventory_breach_ = false;

@@ -21,6 +21,17 @@ if "$bin" --mode replay --replay "$dir/rebate.bin" --quiet > /dev/null 2>&1; the
     echo "replay accepted a different maker rebate"; exit 1
 fi
 
-# A write that fails (here: a file-size limit standing in for a full disk) is reported.
-(trap '' XFSZ; ulimit -f 1; "$bin" --iterations 200000 --quiet --engine-log "$dir/full.bin" 2>&1 > /dev/null) |
-    grep -q "write failed" || { echo "a truncated engine log was not reported"; exit 1; }
+# A file-size limit stands in for a full disk. Both writers must fail the run.
+for flag in --engine-log --event-log; do
+    if (trap '' XFSZ; ulimit -f 1; "$bin" --iterations 100000 --quiet "$flag" "$dir/full.bin") \
+        > /dev/null 2> "$dir/err"; then
+        echo "truncated $flag returned success"; exit 1
+    fi
+    grep -q "write failed" "$dir/err"
+done
+
+# All execution reports arrive after the last market update in this run.
+"$bin" --iterations 10000 --quiet --matching-latency-dist constant \
+    --matching-latency-mean-ns 100000000 > "$dir/settled"
+grep -q 'partial_fill_volume=15 mm_fill_count=5 mm_fill_volume=19 ' "$dir/settled"
+grep -q '^Total Fills: 5$' "$dir/settled"

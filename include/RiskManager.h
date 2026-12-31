@@ -56,6 +56,7 @@ public:
     // transiently locked so position/drawdown/rate rules still run.
     RiskState evaluate(const Accounting& acct, const MarketDataEvent& md, double mark_price,
                        Ticks best_bid, Ticks best_ask, bool include_spread = true);
+    void revalue_after_fills(const Accounting& acct, double mark_price, Ticks best_bid, Ticks best_ask);
 
     void engage_kill_switch();
     void reset_kill_switch();
@@ -103,6 +104,7 @@ private:
     bool last_md_timestamp_set_ = false;
 
     RiskState classify(double ratio) const;
+    RiskState update_state(bool include_spread);
 
     RiskRuleResult eval_max_net_position(const Accounting& acct);
     RiskRuleResult eval_max_notional_exposure(const Accounting& acct, double mark_price);

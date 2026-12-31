@@ -142,6 +142,8 @@ Event log + replay:
 
 Replay plays back the recorded run and must use the strategy and maker rebate that recorded it. It assumes zero latency: logs recorded with any non-zero latency, and latency flags passed in replay mode, are refused. A log ends with a record of how many events the recorder dropped; replay refuses a log that dropped any or lacks that record (an interrupted recording), and logs from older format versions. `--engine-log` may not name the replay input or the event log.
 
+The CLI closes both binary logs before printing the summary and exits with an error if either writer failed or dropped records. At the end of a latency run, fill totals, inventory and risk include executions whose reports were still in flight. The last observed external book supplies the mark. Orders still on their way to the exchange never land.
+
 Sweep feed latency (lognormal, 50 µs mean, 25 µs stddev) to see fill-rate degrade:
 
 ```bash
@@ -237,6 +239,8 @@ To measure moving a resting quote between price levels, run `bench_matching` and
 ```
 
 In ITCH replay, the maker sees one update per exchange timestamp: all of the symbol's messages that share it (for example every leg of a sweep) apply before the strategy runs. Each recorded execution debits its named historical order. Trade prints use the recorded size and time, with prices rounded to the nearest positive tick on the configured grid. A simulated quote ahead in price/time priority can fill on a standard order execution (`E`). A historical add or replace that locks or crosses simulated quotes fills them first, in price/time order at the quotes' own prices, up to its displayed size; what is left of a crossed quote is withdrawn, and the historical order still rests in full (no market impact). These fills print no tape trade. A trading halt (`H`, or a Nasdaq operational halt `h`) pulls simulated quotes and rejects new ones until trading resumes; the reopening cross is not modelled. In latency simulations, a cancel or replace of an order already at the exchange lands after the ack delay. Replaces carry the order's new total quantity, so shares that executed meanwhile count against it (FIX/OUCH semantics). Fills, rejects and cancel confirmations return in order after the execution-report delay; the maker keeps a cancelled order as exposure and requotes that side only after its final report.
+
+Halt and resume transitions produce an update at their exchange timestamp even when no orders arrive. Messages at the same timestamp still share one update. `itch_replay` rejects a `--report-path` that points to the input tape, including through a link.
 
 The replay CSV uses exchange nanoseconds since midnight. PnL is sampled every second, inventory every 100 ms, and both traces include the final event. The midpoint, PnL marks and markouts use the book without the maker's own quotes; an empty midpoint means that book was one-sided. Fill rate counts executions per accepted new quote or amendment, including partial executions. The 100 ms and 1 s markouts use the midpoint in effect at each horizon and exclude horizons with missing prices or beyond the tape. `final_total_pnl` includes `rebates` (set with `--maker-rebate`), and `risk_state` is the state at the end of the tape. `edge_pretrade_dollars` sums each fill against the midpoint just before the update that filled it. `pnl_premarket`, `pnl_rth` and `pnl_postmarket` split PnL at 09:30 and 16:00 ET.
 

@@ -53,15 +53,20 @@ public:
         drain_ = std::thread([this] { drain_loop(); });
     }
 
-    ~SpscLogger() override {
+    ~SpscLogger() override { close(); }
+
+    bool close() override {
+        if (!drain_.joinable()) return out_ && drops() == 0;
         stop_.store(true, std::memory_order_release);
-        if (drain_.joinable()) drain_.join();
+        drain_.join();
         // Final drain pass for anything the loop missed between its last
         // check and the stop_ store.
         flush_ring_to_file();
         out_.flush();
+        out_.close();
         if (!out_) std::cerr << "SpscLogger: write failed; the engine log is incomplete\n";
         if (drops() > 0) std::cerr << "SpscLogger: dropped " << drops() << " records (ring full)\n";
+        return out_ && drops() == 0;
     }
 
     SpscLogger(const SpscLogger&) = delete;

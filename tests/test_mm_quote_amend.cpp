@@ -386,7 +386,7 @@ TEST(MMQuoteAmend, one_sided_book_withdraws_quotes_and_evaluates_fill_risk) {
     EXPECT_EQ(mm.get_risk_state(), RiskState::Breached);
 }
 
-TEST(MMQuoteAmend, max_loss_reduces_to_flat_then_stops_for_good) {
+void check_max_loss_stop(MarketDataEvent final_update) {
     Fixture f;
     RiskConfig risk;
     risk.max_drawdown = 1.0;
@@ -414,9 +414,8 @@ TEST(MMQuoteAmend, max_loss_reduces_to_flat_then_stops_for_good) {
 
     ASSERT_EQ(f.sim->submit_order(Order(501, Side::BUY, ap - 50, 3, at(3'000'000)), OrderType::IOC),
               OrderStatus::FILLED);
-    md = make_md(bp - 50, ap - 50, 3, 3'000'000);
-    md.mm_fills.push_back({ask_id, 2, Side::SELL, ap - 50, 3, 0, md.timestamp});
-    mm.on_market_data(md, *f.sim);
+    final_update.mm_fills.push_back({ask_id, 2, Side::SELL, ap - 50, 3, 0, final_update.timestamp});
+    mm.on_market_data(final_update, *f.sim);
     EXPECT_EQ(mm.get_inventory(), 0);
     EXPECT_EQ(mm.get_risk_state(), RiskState::KillSwitch);
 
@@ -425,6 +424,75 @@ TEST(MMQuoteAmend, max_loss_reduces_to_flat_then_stops_for_good) {
     mm.on_market_data(make_md(bp, ap, 4, 3'600'000'000'000), *f.sim);
     EXPECT_EQ(mm.get_risk_state(), RiskState::KillSwitch);
     EXPECT_EQ(f.engine().num_orders(Side::BUY) + f.engine().num_orders(Side::SELL), 0u);
+}
+
+TEST(MMQuoteAmend, max_loss_reduces_to_flat_then_stops_for_good) {
+    check_max_loss_stop(make_md(9945, 9955, 3, 3'000'000));
+}
+
+TEST(MMQuoteAmend, max_loss_stops_when_last_fill_leaves_an_unusable_book) {
+    auto empty_ask = make_md(9945, 0, 3, 3'000'000);
+    empty_ask.ask_levels.clear();
+    empty_ask.best_ask_size = 0;
+    check_max_loss_stop(empty_ask);
+    check_max_loss_stop(make_md(9945, 9945, 3, 3'000'000));
+    check_max_loss_stop(make_md(9945, 9944, 3, 3'000'000));
+}
+
+TEST(MMQuoteAmend, settlement_refreshes_risk_without_posting_new_quotes) {
+    SimulationConfig cfg;
+    cfg.hlr.initial_queue[0] = 0;
+    cfg.matching_latency = {mme::LatencyDistribution::Constant, 1'000'000, 0};
+    MarketSimulator sim(cfg);
+    RiskConfig risk;
+    risk.max_drawdown = 0.04;
+    auto strategy = std::make_unique<StubStrategy>();
+    strategy->next = quote(10001, 10002, 100, 0);
+    MarketMaker mm(sim.instrument_meta(), risk, std::move(strategy));
+    mm.on_market_data(make_md(9998, 10002, 1, 1'000), sim);
+
+    // The first crossing add buys us five shares a cent above the mark.
+    constexpr uint64_t bid = (1ULL << 48) | 1;
+    const auto& engine = sim.get_matching_engine();
+    for (int i = 0; i < 1000 && engine.leaves_qty_of(bid) != 95; ++i) {
+        ASSERT_TRUE(sim.generate_event().mm_fills.empty());
+    }
+    ASSERT_EQ(engine.leaves_qty_of(bid), 95);
+    ASSERT_EQ(mm.get_risk_state(), RiskState::Normal);
+    mm.settle(sim);
+    EXPECT_EQ(mm.get_inventory(), 5);
+    EXPECT_EQ(mm.get_fill_volume(), 5);
+    EXPECT_EQ(mm.get_partial_fill_volume(), 5);
+    EXPECT_NEAR(mm.get_drawdown(), 0.05, 1e-9);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::Breached);
+    EXPECT_EQ(engine.leaves_qty_of(bid), 95);
+    mm.settle(sim);
+    EXPECT_EQ(mm.get_total_fills(), 1);
+    EXPECT_EQ(mm.get_fill_volume(), 5);
+}
+
+TEST(MMQuoteAmend, settlement_observes_a_cancel_that_has_landed_without_its_report) {
+    SimulationConfig cfg;
+    cfg.matching_latency = {mme::LatencyDistribution::Constant, 1'000'000, 0};
+    MarketSimulator sim(cfg);
+    RiskConfig risk;
+    risk.max_drawdown = 1;
+    auto strategy = std::make_unique<StubStrategy>();
+    strategy->next = quote(9995, 10005, 5, 5);
+    MarketMaker mm(sim.instrument_meta(), risk, std::move(strategy));
+    mm.on_market_data(make_md(9995, 10005, 1, 1'000), sim);
+    sim.generate_event();
+    constexpr uint64_t bid = (1ULL << 48) | 1;
+    ASSERT_TRUE(sim.get_matching_engine().contains(bid));
+    auto loss = make_md(9995, 10005, 2, 2'000);
+    loss.mm_fills = {{100, 1, Side::BUY, 10100, 5, 0, loss.timestamp},
+                     {101, 2, Side::SELL, 10000, 5, 0, loss.timestamp}};
+    mm.on_market_data(loss, sim);
+    ASSERT_EQ(mm.get_risk_state(), RiskState::Breached);
+    ASSERT_TRUE(sim.generate_event().inactive_order_ids.empty());
+    ASSERT_FALSE(sim.get_matching_engine().contains(bid));
+    mm.settle(sim);
+    EXPECT_EQ(mm.get_risk_state(), RiskState::KillSwitch);
 }
 
 // Under latency a cancelled quote can still fill, so the stop waits for its final report.
