@@ -4,14 +4,14 @@ HFT-style market making simulator built in C++ with deterministic replay, matchi
 
 ## Performance
 
-Order-handling hot path (`MarketMaker::on_market_data`), measured per-event with `std::chrono::steady_clock`, 1,000,000 events, seed 42, `-O3 -march=native -flto`:
+Order-handling hot path (`MarketMaker::on_market_data`), measured per-event with `std::chrono::steady_clock`, 1,000,000 events on the default Queue-Reactive market, seed 42, `-O3 -march=native -flto`, median of 9 runs:
 
 | Strategy            | p90    | p99    | p99.9   | Throughput     | Wall   |
 |---------------------|--------|--------|---------|----------------|--------|
-| heuristic           | 42 ns  | 167 ns | 1.00 µs | 3.07 M ev/sec  | 326 ms |
-| avellaneda-stoikov  | 42 ns  | 292 ns | 1.12 µs | 3.17 M ev/sec  | 315 ms |
+| heuristic           | 42 ns  | 84 ns  | 84 ns   | 3.48 M ev/sec  | 287 ms |
+| avellaneda-stoikov  | 83 ns  | 84 ns  | 84 ns   | 3.45 M ev/sec  | 289 ms |
 
-p50 is omitted because the per-event work falls below the host clock's tick resolution (~41 ns on Apple Silicon `mach_absolute_time`); p90/p99/throughput are the meaningful figures.
+The host clock ticks every ~42 ns (Apple Silicon `mach_absolute_time`), so each latency is a whole number of ticks: 42 ns is one, 83–84 ns two, 125 ns three. p50 is omitted because it is a single tick for both strategies. Throughput includes generating the events.
 
 Hardware: Apple M4 Pro (12-core), 24 GB, macOS 15.6, Apple clang 17. Reproduce:
 
@@ -144,10 +144,10 @@ Replay plays back the recorded run and must use the strategy and maker rebate th
 
 The CLI closes both binary logs before printing the summary and exits with an error if either writer failed or dropped records. At the end of a latency run, fill totals, inventory and risk include executions whose reports were still in flight. The last observed external book supplies the mark. Orders still on their way to the exchange never land.
 
-Sweep feed latency (lognormal, 50 µs mean, 25 µs stddev) to see fill-rate degrade:
+Add feed latency (lognormal, 50 µs mean, 25 µs stddev) on the legacy random-walk book to see the fill rate degrade (400 fills without latency, 285 with it on macOS). On the default Queue-Reactive market, fills do not fall steadily with latency:
 
 ```bash
-./build/release/market_maker_simulator --strategy heuristic --seed 42 --iterations 100000 \
+./build/release/market_maker_simulator --strategy heuristic --seed 42 --iterations 100000 --lob-model legacy \
     --feed-latency-dist lognormal --feed-latency-mean-ns 50000 --feed-latency-stddev-ns 25000 \
     --latency-seed 0xC0FFEE --quiet
 ```
