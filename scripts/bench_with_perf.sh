@@ -17,7 +17,7 @@
 # Benchmarking hygiene (best-effort, each probed before use; the run still
 # proceeds if a privilege is unavailable, with a warning):
 #   BENCH_CPU=<n>   pin the workload to one core via `taskset -c`
-#   BENCH_RT=1      run SCHED_FIFO prio 99 via `chrt -r 99` (needs privilege)
+#   BENCH_RT=1      run SCHED_FIFO prio 99 via `chrt -f 99` (needs privilege)
 # Frequency lock / ASLR / perf_event_paranoid are the operator's job — see
 # scripts/linux_bench_env.sh. This script only warns if the CPU
 # governor is not `performance`.
@@ -76,10 +76,10 @@ fi
 # ---- Build the hygiene prefix (probe each privilege) ------------------------
 PREFIX=()
 if [[ "${BENCH_RT:-0}" == "1" ]]; then
-    if chrt -r 99 true 2>/dev/null; then
-        PREFIX+=(chrt -r 99)
+    if chrt -f 99 true 2>/dev/null; then
+        PREFIX+=(chrt -f 99)
     else
-        echo "warning: BENCH_RT=1 but chrt -r 99 needs privilege; not using SCHED_FIFO." >&2
+        echo "warning: BENCH_RT=1 but chrt -f 99 needs privilege; not using SCHED_FIFO." >&2
     fi
 fi
 if [[ -n "${BENCH_CPU:-}" ]]; then

@@ -19,7 +19,7 @@
 # (release preset) so frame symbols and inlined-frame info survive.
 #
 # Benchmarking hygiene (best-effort, probed): BENCH_CPU=<n> pins via
-# taskset, BENCH_RT=1 runs SCHED_FIFO via chrt -r 99.
+# taskset, BENCH_RT=1 runs SCHED_FIFO via chrt -f 99.
 #
 # Non-Linux / perf-absent hosts: warns and exits 0 (no-op) without
 # producing an SVG, so the script is safe to invoke from any dev box. Real
@@ -69,8 +69,8 @@ done
 
 # ---- Hygiene prefix (probe each privilege) ----------------------------------
 PREFIX=()
-if [[ "${BENCH_RT:-0}" == "1" ]] && chrt -r 99 true 2>/dev/null; then
-    PREFIX+=(chrt -r 99)
+if [[ "${BENCH_RT:-0}" == "1" ]] && chrt -f 99 true 2>/dev/null; then
+    PREFIX+=(chrt -f 99)
 fi
 if [[ -n "${BENCH_CPU:-}" ]] && taskset -c "$BENCH_CPU" true 2>/dev/null; then
     PREFIX+=(taskset -c "$BENCH_CPU")
